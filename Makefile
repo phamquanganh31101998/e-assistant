@@ -1,0 +1,46 @@
+.DEFAULT_GOAL := help
+COMPOSE := docker compose
+
+.PHONY: help env up down restart logs ps e2e psql redis-cli queue-len migrate-down clean sizes
+
+help: ## Liệt kê các lệnh
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
+
+env: ## Tạo file .env từ .env.example (nếu chưa có)
+	@test -f .env || (cp .env.example .env && echo "Đã tạo .env")
+
+up: env ## Build và chạy toàn bộ stack
+	$(COMPOSE) up -d --build --wait
+
+down: ## Dừng stack (giữ dữ liệu)
+	$(COMPOSE) down
+
+restart: ## Build lại và khởi động lại api + worker
+	$(COMPOSE) up -d --build --wait api worker
+
+logs: ## Xem log (vd: make logs s=worker)
+	$(COMPOSE) logs -f $(s)
+
+ps: ## Trạng thái các container
+	$(COMPOSE) ps
+
+e2e: ## Test end-to-end (vd: make e2e img=path/to/photo.jpg)
+	./scripts/e2e.sh $(img)
+
+psql: ## Mở psql vào database
+	$(COMPOSE) exec postgres psql -U app -d eassistant
+
+redis-cli: ## Mở redis-cli
+	$(COMPOSE) exec redis redis-cli
+
+queue-len: ## Số job đang chờ trong queue
+	@$(COMPOSE) exec redis redis-cli LLEN corrections
+
+migrate-down: ## Rollback 1 migration
+	$(COMPOSE) run --rm migrate -path=/migrations -database="postgres://app:app@postgres:5432/eassistant?sslmode=disable" down 1
+
+sizes: ## So sánh kích thước image api và worker
+	@docker images --format 'table {{.Repository}}:{{.Tag}}\t{{.Size}}' | grep -E 'REPOSITORY|e-assistant'
+
+clean: ## Dừng stack và XOÁ toàn bộ dữ liệu (volumes)
+	$(COMPOSE) down -v --remove-orphans

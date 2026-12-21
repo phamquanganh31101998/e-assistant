@@ -1,0 +1,29 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Node
+node_modules/
+dist/
+npm-debug.log*
+
+# Go
+*.test
+*.out
+/worker/bin/
+
+# Terraform (Phase 6)
+.terraform/
+*.tfstate
+*.tfstate.*
+
+# iOS (Phase 7)
+xcuserdata/
+DerivedData/
+*.xcuserstate
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

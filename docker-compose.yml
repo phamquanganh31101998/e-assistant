@@ -1,0 +1,109 @@
+# Toàn bộ stack chạy local: `make up` (hoặc `docker compose up -d --build`).
+name: e-assistant
+
+x-common-env: &common-env
+  DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-app}@postgres:5432/${POSTGRES_DB:-eassistant}?sslmode=disable
+  REDIS_URL: redis://redis:6379/0
+  QUEUE_NAME: corrections
+  S3_BUCKET: ${S3_BUCKET:-submissions}
+  S3_REGION: us-east-1
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-app}
+      POSTGRES_DB: ${POSTGRES_DB:-eassistant}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Object storage tương thích S3 (thay cho MinIO, vốn đã ngừng phát hành Docker image).
+  # Chưa cấu hình identity nên S3 API cho phép truy cập không cần xác thực: CHỈ dùng cho local.
+  storage:
+    image: chrislusf/seaweedfs:4.58
+    command: ["server", "-dir=/data", "-s3", "-s3.port=8333", "-ip.bind=0.0.0.0", "-volume.max=5"]
+    volumes:
+      - storagedata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/status || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  # Chạy migration một lần rồi thoát; api/worker chỉ khởi động khi migration thành công.
+  migrate:
+    image: migrate/migrate:v4.18.3
+    volumes:
+      - ./db/migrations:/migrations:ro
+    command:
+      - -path=/migrations
+      - -database=postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-app}@postgres:5432/${POSTGRES_DB:-eassistant}?sslmode=disable
+      - up
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build: ./api
+    image: e-assistant-api:local
+    environment:
+      <<: *common-env
+      PORT: "3000"
+      S3_ENDPOINT: http://storage:8333
+    ports:
+      - "${API_PORT:-3000}:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      storage:
+        condition: service_healthy
+
+  worker:
+    build: ./worker
+    image: e-assistant-worker:local
+    environment:
+      <<: *common-env
+      S3_ENDPOINT_HOST: storage:8333
+      AI_PROVIDER: ${AI_PROVIDER:-mock}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+      EXPLANATION_LANGUAGE: ${EXPLANATION_LANGUAGE:-Vietnamese}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+      JOB_TIMEOUT: 90s
+    # Cho worker đủ thời gian xử lý nốt job đang chạy trước khi bị kill (mặc định chỉ 10s).
+    stop_grace_period: 100s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      storage:
+        condition: service_healthy
+      api:
+        condition: service_healthy # api tạo bucket lúc khởi động
+
+volumes:
+  pgdata:
+  redisdata:
+  storagedata:
