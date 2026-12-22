@@ -1,13 +1,8 @@
-import Fastify from "fastify";
-import multipart from "@fastify/multipart";
+import { buildApp } from "./app.js";
 import { config } from "./config.js";
 import { db, ensureBucket, redis } from "./clients.js";
-import { routes } from "./routes.js";
 
-const app = Fastify({ logger: { level: config.logLevel } }); // log JSON ra stdout
-
-await app.register(multipart, { limits: { fileSize: config.maxUploadBytes, files: 1 } });
-await app.register(routes);
+const app = await buildApp();
 
 await ensureBucket();
 await app.listen({ host: "0.0.0.0", port: config.port });

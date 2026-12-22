@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 COMPOSE := docker compose
 
-.PHONY: help env up down restart logs ps phone e2e eval psql redis-cli queue-len migrate-down clean sizes
+.PHONY: help env up down restart logs ps phone check e2e eval psql redis-cli queue-len migrate-down clean sizes
 
 help: ## Liệt kê các lệnh
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -26,6 +26,11 @@ ps: ## Trạng thái các container
 
 phone: ## In địa chỉ mở web app trên điện thoại (chung Wi-Fi)
 	@echo "http://$$(ipconfig getifaddr en0 || ipconfig getifaddr en1):$$($(COMPOSE) port web 8080 | cut -d: -f2)"
+
+check: ## Lint + typecheck + unit test, giống CI (chạy trước khi push)
+	cd api && npm ci --silent && npm run lint && npm run typecheck && npm test
+	cd web && npm ci --silent && npm run lint && npm run typecheck && npm test
+	docker run --rm -v "$(CURDIR)/worker":/src -w /src -v e-assistant-gomod:/go/pkg/mod golangci/golangci-lint:v2.16.0 sh -c 'golangci-lint run && go test -race ./...'
 
 e2e: ## Test end-to-end (vd: make e2e img=path/to/photo.jpg)
 	./scripts/e2e.sh $(img)
