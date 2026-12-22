@@ -2,7 +2,7 @@
 
 # ---- Stage 1: cài toàn bộ dependency (kể cả dev) để build ----
 # $BUILDPLATFORM: luôn chạy trên kiến trúc của máy build (không giả lập ARM), vì kết quả là JS thuần.
-FROM --platform=$BUILDPLATFORM node:22-alpine AS build
+FROM --platform=$BUILDPLATFORM node:26-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
@@ -11,7 +11,7 @@ COPY src ./src
 RUN npm run build
 
 # ---- Stage 2: chỉ dependency production ----
-FROM --platform=$BUILDPLATFORM node:22-alpine AS prod-deps
+FROM --platform=$BUILDPLATFORM node:26-alpine AS prod-deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev
