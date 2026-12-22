@@ -1,20 +1,20 @@
 # e-assistant
 
-Pet project để **học DevOps**: app iOS chụp ảnh bài viết tiếng Anh → backend gọi AI chữa bài → trả về lỗi sai, cách sửa, giải thích và bài học rút ra.
+Pet project để **học DevOps**: web app dùng trên điện thoại, chụp ảnh bài viết tiếng Anh → backend gọi AI chữa bài → trả về lỗi sai, cách sửa, giải thích và bài học rút ra.
 
 Quản lý công việc trên Trello (roadmap, task, bug, kiến thức cần học theo từng phase).
 
 ## Kiến trúc
 
 ```
-iOS app ──► API (Node/TS, Fastify) ──► Object storage (S3 API) : lưu ảnh
-                 │                └──► PostgreSQL               : submissions, corrections
-                 │ LPUSH job
-                 ▼
-               Redis queue
-                 │ BRPOP
-                 ▼
-            Worker (Go) ──► lấy ảnh ──► AI provider (OpenAI / mock) ──► lưu kết quả vào Postgres
+Web app (React, nginx) ──► API (Node/TS, Fastify) ──► Object storage (S3 API) : lưu ảnh
+                                 │                └──► PostgreSQL               : submissions, corrections
+                                 │ LPUSH job
+                                 ▼
+                               Redis queue
+                                 │ BRPOP
+                                 ▼
+                            Worker (Go) ──► lấy ảnh ──► AI provider (OpenAI / mock) ──► lưu kết quả vào Postgres
 ```
 
 - **API** nhận ảnh, lưu vào storage, tạo bản ghi `pending`, đẩy job vào queue rồi trả `202 Accepted` ngay.
@@ -29,12 +29,12 @@ Chi tiết thêm ở [docs/architecture.md](docs/architecture.md).
 |---|---|
 | `api/` | REST API (Node 22, TypeScript, Fastify) |
 | `worker/` | Worker xử lý job (Go) |
+| `web/` | Web app (React, Vite), nginx phục vụ file tĩnh và chuyển `/api` sang API |
 | `db/migrations/` | SQL migrations (golang-migrate) |
 | `scripts/` | Script tiện ích, test end-to-end |
 | `samples/` | Ảnh mẫu để test |
 | `docs/` | Tài liệu kiến trúc và ghi chú |
 | `infra/` | (Phase 3+) Terraform, Helm, cấu hình deploy |
-| `ios/` | (Phase 7) App SwiftUI |
 
 ## Chạy local
 
@@ -47,6 +47,23 @@ make e2e     # upload samples/weekend.png và in kết quả chữa bài
 
 Các lệnh khác: `make help`.
 
+### Mở trên điện thoại
+
+Điện thoại và máy tính phải chung Wi-Fi.
+
+```bash
+make phone   # in ra địa chỉ, vd http://192.168.1.10:8088
+```
+
+Mở địa chỉ đó bằng Safari, bấm nút Chia sẻ, chọn **Thêm vào MH chính**. Trên máy tính thì mở <http://localhost:8088>.
+
+### Sửa giao diện
+
+```bash
+cd web && npm install && npm run dev   # tự tải lại khi sửa code, cần `make up` chạy sẵn
+npm test                               # test phần đánh dấu lỗi trên bài
+```
+
 ### Dùng AI thật
 
 Mặc định `AI_PROVIDER=mock` trả về kết quả giả để không tốn tiền. Muốn gọi OpenAI thật:
@@ -55,14 +72,20 @@ Mặc định `AI_PROVIDER=mock` trả về kết quả giả để không tốn
 2. Nên **đặt giới hạn chi tiêu (usage limit)** trên tài khoản OpenAI trước.
 3. `make restart` rồi `make e2e` (hoặc `make e2e img=đường/dẫn/ảnh.jpg`).
 
+AI chỉ nhận yêu cầu liên quan tới tiếng Anh. Sau khi đổi model hoặc sửa prompt, chạy `make eval` để kiểm tra AI thật vẫn từ chối đúng (11 lượt gọi ngắn, tốn một ít tiền).
+
 Model chỉnh qua `OPENAI_MODEL`. Nên dùng model loại "mini" khi dev cho rẻ.
 
 ## API
 
 | Method | Path | Mô tả |
 |---|---|---|
-| `POST` | `/submissions` | `multipart/form-data`, field `image` (jpeg/png/webp/heic, tối đa 10MB) → `202 {id, status}` |
+| `POST` | `/submissions` | `multipart/form-data`, field `note` (không bắt buộc, tối đa 1000 ký tự, đứng trước ảnh) và `image` (jpeg/png/webp/heic, tối đa 10MB) → `202 {id, status}` |
+| `GET` | `/submissions` | 50 bài mới nhất (tóm tắt) |
+| `GET` | `/submissions/:id/image` | Ảnh bài làm |
 | `GET` | `/submissions/:id` | Trạng thái (`pending`/`processing`/`done`/`failed`) và kết quả |
+| `POST` | `/submissions/:id/messages` | Hỏi tiếp về bài đã chữa, JSON `{question}` → `202 {id, status}` |
+| `GET` | `/submissions/:id/messages` | Các câu hỏi và câu trả lời của bài |
 | `GET` | `/healthz` | Liveness |
 | `GET` | `/readyz` | Readiness (kiểm tra Postgres, Redis, storage) |
 
@@ -74,5 +97,6 @@ curl http://localhost:3000/submissions/<id>
 ## Ghi chú
 
 - **Object storage local dùng SeaweedFS** (tương thích S3) vì MinIO đã ngừng phát hành Docker image bản community. Code dùng S3 API chuẩn nên lên cloud chỉ cần đổi endpoint (S3, Cloudflare R2...).
+- **Chưa có đăng nhập:** ai chung Wi-Fi cũng mở được web app, xem bài và gửi bài (tốn tiền AI). Phải thêm đăng nhập trước khi deploy ra Internet.
 - Storage local đang chạy **không xác thực**, chỉ phù hợp cho máy dev.
 - Image worker (Go, distroless) chỉ khoảng 17MB, image API (Node alpine) khoảng 180MB. Xem bằng `make sizes`.

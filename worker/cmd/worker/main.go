@@ -115,7 +115,7 @@ func loop(ctx context.Context, id int, q *queue.Queue, proc *job.Processor, time
 		}
 
 		jobCtx, cancel := context.WithTimeout(context.Background(), timeout)
-		if err := proc.Handle(jobCtx, j.SubmissionID); err != nil {
+		if err := proc.Handle(jobCtx, j); err != nil {
 			log.Error("job error", "submission_id", j.SubmissionID, "error", err)
 		}
 		cancel()
