@@ -51,7 +51,7 @@ services:
 
   # Chạy migration một lần rồi thoát; api/worker chỉ khởi động khi migration thành công.
   migrate:
-    image: migrate/migrate:v4.18.3
+    image: migrate/migrate:v4.20.1
     volumes:
       - ./db/migrations:/migrations:ro
     command:
