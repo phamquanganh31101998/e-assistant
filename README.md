@@ -34,6 +34,7 @@ Chi tiết thêm ở [docs/architecture.md](docs/architecture.md).
 | `scripts/` | Script tiện ích, test end-to-end |
 | `samples/` | Ảnh mẫu để test |
 | `docs/` | Tài liệu kiến trúc và ghi chú |
+| `.github/` | CI (GitHub Actions) và Dependabot |
 | `infra/` | (Phase 3+) Terraform, Helm, cấu hình deploy |
 
 ## Chạy local
@@ -76,6 +77,18 @@ AI chỉ nhận yêu cầu liên quan tới tiếng Anh. Sau khi đổi model ho
 
 Model chỉnh qua `OPENAI_MODEL`. Nên dùng model loại "mini" khi dev cho rẻ.
 
+## CI
+
+Mỗi PR chạy [ci.yml](.github/workflows/ci.yml), và chỉ chạy phần có thay đổi:
+
+- **Lint + test** từng service: oxlint, golangci-lint, typecheck, unit test.
+- **E2E + quét bảo mật:** build image, chạy cả stack với AI mock, rồi quét bằng Trivy. Lỗ hổng HIGH/CRITICAL đã có bản vá sẽ làm CI đỏ.
+- **CI passed:** check tổng hợp, dùng cho branch protection.
+
+Khi merge vào `main`, CI chạy hết rồi push image (amd64 + arm64) lên `ghcr.io/phamquanganh31101998/e-assistant-{api,web,worker}`, tag `sha-<commit>` và `main`.
+
+Chạy `make check` trước khi push để bắt lỗi sớm. CI không dùng API key nào.
+
 ## API
 
 | Method | Path | Mô tả |
@@ -99,4 +112,4 @@ curl http://localhost:3000/submissions/<id>
 - **Object storage local dùng SeaweedFS** (tương thích S3) vì MinIO đã ngừng phát hành Docker image bản community. Code dùng S3 API chuẩn nên lên cloud chỉ cần đổi endpoint (S3, Cloudflare R2...).
 - **Chưa có đăng nhập:** ai chung Wi-Fi cũng mở được web app, xem bài và gửi bài (tốn tiền AI). Phải thêm đăng nhập trước khi deploy ra Internet.
 - Storage local đang chạy **không xác thực**, chỉ phù hợp cho máy dev.
-- Image worker (Go, distroless) chỉ khoảng 17MB, image API (Node alpine) khoảng 180MB. Xem bằng `make sizes`.
+- Image worker và API đều là distroless (không shell, không npm), nên `docker exec ... sh` không dùng được. Worker khoảng 17MB, API khoảng 180MB, web khoảng 30MB. Xem bằng `make sizes`.

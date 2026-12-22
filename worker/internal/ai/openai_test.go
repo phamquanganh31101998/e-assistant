@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -76,6 +77,20 @@ func TestCorrectNote(t *testing.T) {
 	}
 	if !r.NoteOnTopic || r.NoteReply != "" {
 		t.Errorf("không có yêu cầu thì không được từ chối: %+v", r)
+	}
+}
+
+func TestErrorsAreRetryableOnlyWhenTemporary(t *testing.T) {
+	for status, want := range map[int]bool{400: false, 401: false, 429: true, 500: true, 503: true} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+		}))
+		_, _, err := NewOpenAI("key", "fake", srv.URL, "Vietnamese").Answer(context.Background(), Conversation{Question: "?"})
+		srv.Close()
+		var retryable RetryableError
+		if err == nil || errors.As(err, &retryable) != want {
+			t.Errorf("status %d: err = %v, mong đợi retry = %v", status, err, want)
+		}
 	}
 }
 

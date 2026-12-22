@@ -1,0 +1,33 @@
+# Mỗi tuần mở PR cập nhật dependency. Bản minor/patch gộp chung một PR, bản major tách riêng để xem kỹ.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories: ["/api", "/web"]
+    schedule: { interval: weekly }
+    groups:
+      npm: { update-types: [minor, patch] }
+
+  - package-ecosystem: gomod
+    directory: /worker
+    schedule: { interval: weekly }
+    groups:
+      go: { update-types: [minor, patch] }
+
+  - package-ecosystem: docker
+    directories: ["/api", "/worker", "/web"]
+    schedule: { interval: weekly }
+    groups:
+      docker: { update-types: [minor, patch] }
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      compose: { update-types: [minor, patch] }
+
+  # Action được ghim theo SHA, Dependabot cập nhật cả SHA lẫn số phiên bản trong comment.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      actions: { update-types: [minor, patch] }

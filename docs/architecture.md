@@ -49,4 +49,4 @@ Phần giải thích viết bằng ngôn ngữ đặt trong `EXPLANATION_LANGUAG
 | Chưa có xác thực người dùng | Thêm đăng nhập trước khi deploy ra Internet (Phase 3) |
 | Chưa có metrics và tracing | Phase 5: Prometheus, OpenTelemetry |
 | Storage local không xác thực | Bật S3 identity trên SeaweedFS, hoặc dùng R2/S3 khi deploy |
-| Mới có test cho phần đánh dấu lỗi của web, chưa có CI | Phase 2: GitHub Actions |
+| Phần truy vấn database chỉ được kiểm tra qua e2e, chưa có integration test riêng | Test với Postgres thật trong CI |

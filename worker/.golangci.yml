@@ -1,0 +1,12 @@
+version: "2"
+# Bộ linter mặc định (errcheck, govet, ineffassign, staticcheck, unused) cộng thêm vài cái bắt lỗi thật.
+linters:
+  enable:
+    - bodyclose
+    - errorlint
+  exclusions:
+    presets:
+      - std-error-handling # cho phép `defer x.Close()` không kiểm tra lỗi, theo thông lệ Go
+formatters:
+  enable:
+    - gofmt
