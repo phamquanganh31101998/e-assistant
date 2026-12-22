@@ -41,11 +41,31 @@ export interface HistoryItem {
   mistakeCount: number | null;
 }
 
+export class HttpError extends Error {
+  status: number;
+  constructor(status: number) {
+    super(`HTTP ${status}`);
+    this.status = status;
+  }
+}
+
+export const LOGGED_OUT = "logged-out"; // App nghe sự kiện này để hiện màn hình đăng nhập
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, init);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (res.status === 401) window.dispatchEvent(new Event(LOGGED_OUT));
+  if (!res.ok) throw new HttpError(res.status);
   return res.json() as Promise<T>;
 }
+
+export const checkSession = () => request<unknown>("/session");
+export const logout = () => request<unknown>("/logout", { method: "POST" });
+export const login = (password: string) =>
+  request<unknown>("/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password }),
+  });
 
 export const imageUrl = (id: string) => `/api/submissions/${id}/image`;
 export const getSubmission = (id: string, signal: AbortSignal) => request<Submission>(`/submissions/${id}`, { signal });
