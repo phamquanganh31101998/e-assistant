@@ -20,6 +20,7 @@ type Submission struct {
 	ID          string
 	ImageKey    string
 	ContentType string
+	Note        string
 	Attempts    int
 }
 
@@ -47,8 +48,8 @@ func (d *DB) Claim(ctx context.Context, id string) (Submission, bool, error) {
 		UPDATE submissions
 		   SET status = 'processing', attempts = attempts + 1, updated_at = now()
 		 WHERE id = $1 AND status = 'pending'
-		RETURNING id, image_key, content_type, attempts`, id,
-	).Scan(&s.ID, &s.ImageKey, &s.ContentType, &s.Attempts)
+		RETURNING id, image_key, content_type, COALESCE(note, ''), attempts`, id,
+	).Scan(&s.ID, &s.ImageKey, &s.ContentType, &s.Note, &s.Attempts)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, false, nil
 	}
@@ -78,6 +79,55 @@ func (d *DB) SaveResult(ctx context.Context, id, provider string, r ai.Result, u
 
 func (d *DB) MarkFailed(ctx context.Context, id, reason string) error {
 	_, err := d.pool.Exec(ctx, `UPDATE submissions SET status = 'failed', error = $2, updated_at = now() WHERE id = $1`, id, reason)
+	return err
+}
+
+// maxTurns giới hạn số lượt cũ gửi lại cho AI, để chi phí không tăng mãi theo độ dài hội thoại.
+const maxTurns = 10
+
+// ClaimMessage nhận một câu hỏi đang chờ và nạp ngữ cảnh: kết quả chữa bài cùng các lượt trước.
+// Các lượt bị từ chối không được gửi lại cho AI.
+func (d *DB) ClaimMessage(ctx context.Context, id string) (ai.Conversation, bool, error) {
+	var c ai.Conversation
+	var submissionID string
+	err := d.pool.QueryRow(ctx, `
+		UPDATE messages m
+		   SET status = 'processing', updated_at = now()
+		  FROM corrections c
+		 WHERE m.id = $1 AND m.status = 'pending' AND c.submission_id = m.submission_id
+		RETURNING m.submission_id, m.question, c.result - 'note_reply' - 'note_on_topic'`, id,
+	).Scan(&submissionID, &c.Question, &c.Correction)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return c, false, nil
+	}
+	if err != nil {
+		return c, false, err
+	}
+
+	rows, err := d.pool.Query(ctx, `
+		SELECT question, answer FROM (
+			SELECT question, answer, created_at FROM messages
+			 WHERE submission_id = $1 AND status = 'done' AND on_topic
+			 ORDER BY created_at DESC LIMIT $2) recent
+		 ORDER BY created_at`, submissionID, maxTurns)
+	if err != nil {
+		return c, true, err
+	}
+	c.Turns, err = pgx.CollectRows(rows, pgx.RowToStructByPos[ai.Turn])
+	return c, true, err
+}
+
+func (d *DB) SaveAnswer(ctx context.Context, id string, a ai.Answer, u ai.Usage) error {
+	_, err := d.pool.Exec(ctx, `
+		UPDATE messages
+		   SET status = 'done', answer = $2, on_topic = $3, error = NULL, model = $4,
+		       input_tokens = $5, output_tokens = $6, updated_at = now()
+		 WHERE id = $1`, id, a.Reply, a.OnTopic, u.Model, u.InputTokens, u.OutputTokens)
+	return err
+}
+
+func (d *DB) MarkMessageFailed(ctx context.Context, id, reason string) error {
+	_, err := d.pool.Exec(ctx, `UPDATE messages SET status = 'failed', error = $2, updated_at = now() WHERE id = $1`, id, reason)
 	return err
 }
 

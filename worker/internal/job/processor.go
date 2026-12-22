@@ -1,4 +1,4 @@
-// Package job chứa logic xử lý một submission: lấy ảnh, gọi AI, lưu kết quả.
+// Package job chứa logic xử lý job: chữa bài trong ảnh, và trả lời câu hỏi tiếp theo.
 package job
 
 import (
@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/phamquanganh31101998/e-assistant/worker/internal/ai"
+	"github.com/phamquanganh31101998/e-assistant/worker/internal/queue"
 	"github.com/phamquanganh31101998/e-assistant/worker/internal/store"
 )
 
@@ -21,7 +22,49 @@ type Processor struct {
 	Log         *slog.Logger
 }
 
-func (p *Processor) Handle(ctx context.Context, submissionID string) error {
+func (p *Processor) Handle(ctx context.Context, j queue.Job) error {
+	if j.MessageID != "" {
+		return p.answer(ctx, j.MessageID)
+	}
+	return p.correct(ctx, j.SubmissionID)
+}
+
+func (p *Processor) answer(ctx context.Context, messageID string) error {
+	log := p.Log.With("message_id", messageID)
+	start := time.Now()
+
+	conv, ok, err := p.DB.ClaimMessage(ctx, messageID)
+	if !ok && err == nil {
+		log.Info("message already claimed or processed, skipping")
+		return nil
+	}
+	if !ok {
+		return fmt.Errorf("claim message: %w", err)
+	}
+
+	var reply ai.Answer
+	var usage ai.Usage
+	if err == nil {
+		err = p.retry(ctx, log, func() (err error) {
+			reply, usage, err = p.AI.Answer(ctx, conv)
+			return err
+		})
+	}
+	if err != nil {
+		markCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return errors.Join(err, p.DB.MarkMessageFailed(markCtx, messageID, err.Error()))
+	}
+	if err := p.DB.SaveAnswer(ctx, messageID, reply, usage); err != nil {
+		return fmt.Errorf("save answer: %w", err)
+	}
+	log.Info("message answered", "on_topic", reply.OnTopic, "model", usage.Model,
+		"input_tokens", usage.InputTokens, "output_tokens", usage.OutputTokens,
+		"duration_ms", time.Since(start).Milliseconds())
+	return nil
+}
+
+func (p *Processor) correct(ctx context.Context, submissionID string) error {
 	log := p.Log.With("submission_id", submissionID)
 
 	sub, ok, err := p.DB.Claim(ctx, submissionID)
@@ -59,25 +102,32 @@ func (p *Processor) process(ctx context.Context, sub store.Submission) (ai.Resul
 		return ai.Result{}, ai.Usage{}, fmt.Errorf("get image: %w", err)
 	}
 
-	// Retry với exponential backoff + jitter, chỉ cho lỗi tạm thời (429, 5xx, mạng).
-	var lastErr error
-	for attempt := 1; attempt <= p.MaxAttempts; attempt++ {
-		result, usage, err := p.AI.Correct(ctx, image, sub.ContentType)
+	var result ai.Result
+	var usage ai.Usage
+	err = p.retry(ctx, p.Log.With("submission_id", sub.ID), func() (err error) {
+		result, usage, err = p.AI.Correct(ctx, image, sub.ContentType, sub.Note)
+		return err
+	})
+	return result, usage, err
+}
+
+// retry gọi AI với exponential backoff + jitter, chỉ thử lại lỗi tạm thời (429, 5xx, mạng).
+func (p *Processor) retry(ctx context.Context, log *slog.Logger, call func() error) error {
+	for attempt := 1; ; attempt++ {
+		err := call()
 		if err == nil {
-			return result, usage, nil
+			return nil
 		}
-		lastErr = err
 		var retryable ai.RetryableError
-		if !errors.As(err, &retryable) || attempt == p.MaxAttempts {
-			break
+		if !errors.As(err, &retryable) || attempt >= p.MaxAttempts {
+			return fmt.Errorf("ai call: %w", err)
 		}
 		backoff := time.Duration(1<<attempt)*time.Second + time.Duration(rand.IntN(500))*time.Millisecond
-		p.Log.Warn("ai call failed, retrying", "submission_id", sub.ID, "attempt", attempt, "backoff", backoff, "error", err)
+		log.Warn("ai call failed, retrying", "attempt", attempt, "backoff", backoff, "error", err)
 		select {
 		case <-time.After(backoff):
 		case <-ctx.Done():
-			return ai.Result{}, ai.Usage{}, ctx.Err()
+			return ctx.Err()
 		}
 	}
-	return ai.Result{}, ai.Usage{}, fmt.Errorf("ai correct: %w", lastErr)
 }

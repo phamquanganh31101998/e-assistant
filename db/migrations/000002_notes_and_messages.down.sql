@@ -1,0 +1,2 @@
+DROP TABLE IF EXISTS messages;
+ALTER TABLE submissions DROP COLUMN IF EXISTS note;

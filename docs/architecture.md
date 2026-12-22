@@ -2,11 +2,18 @@
 
 ## Luồng xử lý một bài
 
-1. App gửi `POST /submissions` kèm ảnh.
+1. Web app thu nhỏ ảnh và đổi sang JPEG ngay trên điện thoại (ảnh HEIC của iPhone cũng thành JPEG), rồi gửi `POST /submissions`. Nginx chuyển `/api/*` sang API nên không cần CORS.
 2. API kiểm tra định dạng và kích thước, lưu ảnh vào bucket `submissions/<id>.<ext>`, tạo bản ghi `status = pending`, `LPUSH` job `{submissionId}` vào Redis list `corrections`, rồi trả `202`.
 3. Worker `BRPOP` lấy job, rồi **claim** bằng `UPDATE ... WHERE status = 'pending'`. Chỉ một worker nhận được, nên job bị đẩy trùng cũng không xử lý hai lần (idempotency).
 4. Worker tải ảnh, gọi AI. Lỗi tạm thời (429, 5xx, lỗi mạng) được retry với exponential backoff và jitter, tối đa `AI_MAX_ATTEMPTS` lần.
 5. Lưu `corrections` và chuyển sang `done` trong cùng một transaction, hoặc chuyển sang `failed` kèm thông báo lỗi.
+
+## Hỏi tiếp và giới hạn chủ đề
+
+- Câu hỏi lưu ở bảng `messages`, đi qua cùng queue với job chữa bài (job có thêm `messageId`). Mỗi bài chỉ có một câu đang chờ trả lời, do unique index một phần bảo đảm.
+- Worker gửi cho AI kết quả chữa bài và tối đa 10 lượt gần nhất. Không gửi lại ảnh, nên mỗi câu hỏi rẻ hơn nhiều so với một lần chữa.
+- Model trả về `on_topic`. Nếu là `false`, code bỏ phần model viết và trả câu từ chối cố định. Việc phân loại vẫn do model quyết định nên có thể sai: `make eval` dùng để đo.
+- Yêu cầu gửi kèm ảnh mà lạc đề thì bị từ chối, nhưng ảnh vẫn được chữa.
 
 ## Vì sao tách API và Worker?
 
@@ -23,7 +30,6 @@ Model bị buộc trả JSON đúng schema ([worker/internal/ai/ai.go](../worker
 {
   "original_text": "...",
   "mistakes": [{ "original": "...", "corrected": "...", "type": "grammar|vocabulary|spelling|punctuation|word_order|style", "explanation": "..." }],
-  "overall_feedback": "...",
   "lessons": [{ "title": "...", "rule": "...", "examples": ["..."] }]
 }
 ```
@@ -40,7 +46,7 @@ Phần giải thích viết bằng ngôn ngữ đặt trong `EXPLANATION_LANGUAG
 | Hạn chế | Hướng cải tiến |
 |---|---|
 | `BRPOP` xoá job ngay khi lấy, nên worker crash giữa chừng sẽ làm job kẹt ở trạng thái `processing` | Reliable queue (`BLMOVE` sang list processing kèm reaper), hoặc SQS có visibility timeout |
-| Chưa có xác thực người dùng | Thêm auth (Sign in with Apple / JWT) |
+| Chưa có xác thực người dùng | Thêm đăng nhập trước khi deploy ra Internet (Phase 3) |
 | Chưa có metrics và tracing | Phase 5: Prometheus, OpenTelemetry |
 | Storage local không xác thực | Bật S3 identity trên SeaweedFS, hoặc dùng R2/S3 khi deploy |
-| Chưa có test và CI | Phase 2: GitHub Actions |
+| Mới có test cho phần đánh dấu lỗi của web, chưa có CI | Phase 2: GitHub Actions |

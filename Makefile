@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 COMPOSE := docker compose
 
-.PHONY: help env up down restart logs ps e2e psql redis-cli queue-len migrate-down clean sizes
+.PHONY: help env up down restart logs ps phone e2e eval psql redis-cli queue-len migrate-down clean sizes
 
 help: ## Liệt kê các lệnh
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -15,8 +15,8 @@ up: env ## Build và chạy toàn bộ stack
 down: ## Dừng stack (giữ dữ liệu)
 	$(COMPOSE) down
 
-restart: ## Build lại và khởi động lại api + worker
-	$(COMPOSE) up -d --build --wait api worker
+restart: ## Build lại và khởi động lại api + worker + web
+	$(COMPOSE) up -d --build --wait api worker web
 
 logs: ## Xem log (vd: make logs s=worker)
 	$(COMPOSE) logs -f $(s)
@@ -24,8 +24,14 @@ logs: ## Xem log (vd: make logs s=worker)
 ps: ## Trạng thái các container
 	$(COMPOSE) ps
 
+phone: ## In địa chỉ mở web app trên điện thoại (chung Wi-Fi)
+	@echo "http://$$(ipconfig getifaddr en0 || ipconfig getifaddr en1):$$($(COMPOSE) port web 8080 | cut -d: -f2)"
+
 e2e: ## Test end-to-end (vd: make e2e img=path/to/photo.jpg)
 	./scripts/e2e.sh $(img)
+
+eval: ## Kiểm tra AI thật có từ chối câu ngoài tiếng Anh không (tốn một ít tiền)
+	docker run --rm --env-file .env -e RUN_EVAL=1 -v "$(CURDIR)/worker":/src -w /src -v e-assistant-gomod:/go/pkg/mod golang:1.27-alpine go test ./internal/ai -run TestScopeEval -v
 
 psql: ## Mở psql vào database
 	$(COMPOSE) exec postgres psql -U app -d eassistant
@@ -39,7 +45,7 @@ queue-len: ## Số job đang chờ trong queue
 migrate-down: ## Rollback 1 migration
 	$(COMPOSE) run --rm migrate -path=/migrations -database="postgres://app:app@postgres:5432/eassistant?sslmode=disable" down 1
 
-sizes: ## So sánh kích thước image api và worker
+sizes: ## So sánh kích thước các image
 	@docker images --format 'table {{.Repository}}:{{.Tag}}\t{{.Size}}' | grep -E 'REPOSITORY|e-assistant'
 
 clean: ## Dừng stack và XOÁ toàn bộ dữ liệu (volumes)

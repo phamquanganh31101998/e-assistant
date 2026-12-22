@@ -18,11 +18,6 @@ npm-debug.log*
 *.tfstate
 *.tfstate.*
 
-# iOS (Phase 7)
-xcuserdata/
-DerivedData/
-*.xcuserstate
-
 # OS / editor
 .DS_Store
 .idea/

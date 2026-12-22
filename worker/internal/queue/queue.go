@@ -15,6 +15,7 @@ var ErrEmpty = errors.New("queue empty")
 
 type Job struct {
 	SubmissionID string `json:"submissionId"`
+	MessageID    string `json:"messageId"` // rỗng: job chữa bài; có giá trị: job trả lời câu hỏi
 	EnqueuedAt   string `json:"enqueuedAt"`
 }
 
