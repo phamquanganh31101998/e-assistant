@@ -6,6 +6,9 @@ updates:
     schedule: { interval: weekly }
     groups:
       npm: { update-types: [minor, patch] }
+    ignore:
+      # Đi theo phiên bản Node đang chạy.
+      - { dependency-name: "@types/node", update-types: ["version-update:semver-major"] }
 
   - package-ecosystem: gomod
     directory: /worker
@@ -18,12 +21,19 @@ updates:
     schedule: { interval: weekly }
     groups:
       docker: { update-types: [minor, patch] }
+    ignore:
+      # Node lúc build phải cùng major với image distroless/nodejs22 của API, nên nâng tay cả hai.
+      - { dependency-name: node, update-types: ["version-update:semver-major"] }
 
   - package-ecosystem: docker-compose
     directory: /
     schedule: { interval: weekly }
     groups:
       compose: { update-types: [minor, patch] }
+    ignore:
+      # Postgres major mới không đọc được dữ liệu cũ, phải nâng tay kèm bước chuyển dữ liệu.
+      - { dependency-name: postgres, update-types: ["version-update:semver-major"] }
+      - { dependency-name: redis, update-types: ["version-update:semver-major"] }
 
   # Action được ghim theo SHA, Dependabot cập nhật cả SHA lẫn số phiên bản trong comment.
   - package-ecosystem: github-actions
