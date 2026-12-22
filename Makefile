@@ -9,6 +9,7 @@ help: ## Liệt kê các lệnh
 env: ## Tạo file .env (nếu chưa có) và mật khẩu đăng nhập
 	@test -f .env || (cp .env.example .env && echo "Đã tạo .env")
 	@grep -q '^APP_PASSWORD=.' .env || (printf '\nAPP_PASSWORD=%s\n' "$$(openssl rand -hex 8)" >> .env && echo "Đã tạo mật khẩu đăng nhập, xem bằng: make password")
+	@sed -n 's/^APP_PASSWORD=//p' .env | tail -1 | grep -Eq '^[A-Za-z0-9_-]{12,}$$' || (echo "APP_PASSWORD trong .env phải có ít nhất 12 ký tự, chỉ gồm chữ không dấu, số, - và _. Sửa lại, hoặc xoá dòng đó để tạo tự động." >&2; exit 1)
 
 up: env ## Build và chạy toàn bộ stack
 	$(COMPOSE) up -d --build --wait
