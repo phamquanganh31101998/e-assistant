@@ -68,9 +68,11 @@ services:
     environment:
       <<: *common-env
       PORT: "3000"
+      APP_PASSWORD: ${APP_PASSWORD:-} # bỏ trống thì api không khởi động
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
       S3_ENDPOINT: http://storage:8333
     ports:
-      - "${API_PORT:-3000}:3000"
+      - "127.0.0.1:${API_PORT:-3000}:3000" # chỉ máy này gọi thẳng được, thiết bị khác đi qua web
     depends_on:
       migrate:
         condition: service_completed_successfully

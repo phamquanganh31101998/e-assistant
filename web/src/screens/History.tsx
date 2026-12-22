@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { type HistoryItem, listSubmissions } from "../api.ts";
+import { type HistoryItem, listSubmissions, LOGGED_OUT, logout } from "../api.ts";
 
 const formatDate = new Intl.DateTimeFormat("vi-VN", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
 
@@ -13,6 +13,7 @@ export function History() {
   const [items, setItems] = useState<HistoryItem[] | null>(null);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [logoutError, setLogoutError] = useState(false);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -22,6 +23,15 @@ export function History() {
       .catch(() => { if (!ctrl.signal.aborted) setError(true); });
     return () => ctrl.abort();
   }, [attempt]);
+
+  async function leave() {
+    try {
+      await logout();
+      window.dispatchEvent(new Event(LOGGED_OUT));
+    } catch {
+      setLogoutError(true); // cookie chỉ server xoá được, nên chưa báo là đã đăng xuất
+    }
+  }
 
   return (
     <>
@@ -50,6 +60,10 @@ export function History() {
           ))}
         </ul>
       )}
+      <div>
+        <button onClick={leave}>Đăng xuất</button>
+        {logoutError && <p className="error" role="alert">Chưa đăng xuất được. Kiểm tra kết nối rồi thử lại.</p>}
+      </div>
     </>
   );
 }

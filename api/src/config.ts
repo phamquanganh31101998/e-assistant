@@ -5,9 +5,17 @@ function required(name: string): string {
   return value;
 }
 
+function password(name: string): string {
+  const value = required(name);
+  if (value.length < 12) throw new Error(`${name} must be at least 12 characters`);
+  return value;
+}
+
 export const config = {
   port: Number(process.env.PORT ?? 3000),
   logLevel: process.env.LOG_LEVEL ?? "info",
+  appPassword: password("APP_PASSWORD"),
+  cookieSecure: process.env.COOKIE_SECURE === "true", // bật khi chạy sau HTTPS
   databaseUrl: required("DATABASE_URL"),
   redisUrl: required("REDIS_URL"),
   queueName: process.env.QUEUE_NAME ?? "corrections",

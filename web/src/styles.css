@@ -125,13 +125,15 @@ summary { padding: 0.6rem 0; font-weight: 600; cursor: pointer; }
 /* Ô nhập và hỏi đáp */
 .ask { display: flex; flex-direction: column; gap: 0.6rem; }
 .ask label { font-weight: 600; }
-textarea {
+textarea, input {
   font: inherit;
   color: inherit;
   background: var(--page);
   border: 1.5px solid var(--ink-soft);
   border-radius: 0.6rem;
   padding: 0.7rem 0.9rem;
+}
+textarea {
   resize: vertical;
   field-sizing: content; /* tự cao thêm khi gõ dài, trình duyệt cũ thì cuộn */
   min-height: 4.8rem;

@@ -46,6 +46,8 @@ make up      # tạo .env (nếu chưa có), build image và chạy toàn bộ s
 make e2e     # upload samples/weekend.png và in kết quả chữa bài
 ```
 
+`make up` tự tạo mật khẩu đăng nhập trong `.env`. Xem bằng `make password`.
+
 Các lệnh khác: `make help`.
 
 ### Mở trên điện thoại
@@ -56,7 +58,7 @@ Các lệnh khác: `make help`.
 make phone   # in ra địa chỉ, vd http://192.168.1.10:8088
 ```
 
-Mở địa chỉ đó bằng Safari, bấm nút Chia sẻ, chọn **Thêm vào MH chính**. Trên máy tính thì mở <http://localhost:8088>.
+Mở địa chỉ đó bằng Safari, bấm nút Chia sẻ, chọn **Thêm vào MH chính**, rồi mở app từ đó và đăng nhập. App ngoài MH chính không dùng chung đăng nhập với Safari. Trên máy tính thì mở <http://localhost:8088>.
 
 ### Sửa giao diện
 
@@ -91,8 +93,13 @@ Chạy `make check` trước khi push để bắt lỗi sớm. CI không dùng A
 
 ## API
 
+Trừ `/login`, `/logout`, `/healthz` và `/readyz`, mọi route đều cần cookie đăng nhập, thiếu thì trả `401`.
+
 | Method | Path | Mô tả |
 |---|---|---|
+| `POST` | `/login` | JSON `{password}` → cookie `session` dùng 90 ngày. Sai quá 10 lần trong 15 phút thì trả `429` |
+| `POST` | `/logout` | Xoá cookie |
+| `GET` | `/session` | Kiểm tra đăng nhập và gia hạn cookie |
 | `POST` | `/submissions` | `multipart/form-data`, field `note` (không bắt buộc, tối đa 1000 ký tự, đứng trước ảnh) và `image` (jpeg/png/webp/heic, tối đa 10MB) → `202 {id, status}` |
 | `GET` | `/submissions` | 50 bài mới nhất (tóm tắt) |
 | `GET` | `/submissions/:id/image` | Ảnh bài làm |
@@ -103,13 +110,14 @@ Chạy `make check` trước khi push để bắt lỗi sớm. CI không dùng A
 | `GET` | `/readyz` | Readiness (kiểm tra Postgres, Redis, storage) |
 
 ```bash
-curl -F "image=@samples/weekend.png;type=image/png" http://localhost:3000/submissions
-curl http://localhost:3000/submissions/<id>
+curl -c cookies.txt --json "{\"password\":\"$(make -s password)\"}" http://localhost:3000/login
+curl -b cookies.txt -F "image=@samples/weekend.png;type=image/png" http://localhost:3000/submissions
+curl -b cookies.txt http://localhost:3000/submissions/<id>
 ```
 
 ## Ghi chú
 
 - **Object storage local dùng SeaweedFS** (tương thích S3) vì MinIO đã ngừng phát hành Docker image bản community. Code dùng S3 API chuẩn nên lên cloud chỉ cần đổi endpoint (S3, Cloudflare R2...).
-- **Chưa có đăng nhập:** ai chung Wi-Fi cũng mở được web app, xem bài và gửi bài (tốn tiền AI). Phải thêm đăng nhập trước khi deploy ra Internet.
+- **Đăng nhập bằng một mật khẩu chung** (`APP_PASSWORD`), vì app chỉ có một người dùng. Đổi mật khẩu trong `.env` rồi `make restart` thì mọi thiết bị phải đăng nhập lại. Khi deploy sau HTTPS phải đặt `COOKIE_SECURE=true`.
 - Storage local đang chạy **không xác thực**, chỉ phù hợp cho máy dev.
 - Image worker và API đều là distroless (không shell, không npm), nên `docker exec ... sh` không dùng được. Worker khoảng 17MB, API khoảng 180MB, web khoảng 30MB. Xem bằng `make sizes`.

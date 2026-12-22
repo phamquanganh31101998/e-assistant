@@ -1,13 +1,15 @@
 .DEFAULT_GOAL := help
 COMPOSE := docker compose
 
-.PHONY: help env up down restart logs ps phone check e2e eval psql redis-cli queue-len migrate-down clean sizes
+.PHONY: help env up down restart logs ps phone password check e2e eval psql redis-cli queue-len migrate-down clean sizes
 
 help: ## Liệt kê các lệnh
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
-env: ## Tạo file .env từ .env.example (nếu chưa có)
+env: ## Tạo file .env (nếu chưa có) và mật khẩu đăng nhập
 	@test -f .env || (cp .env.example .env && echo "Đã tạo .env")
+	@grep -q '^APP_PASSWORD=.' .env || (printf '\nAPP_PASSWORD=%s\n' "$$(openssl rand -hex 8)" >> .env && echo "Đã tạo mật khẩu đăng nhập, xem bằng: make password")
+	@sed -n 's/^APP_PASSWORD=//p' .env | tail -1 | grep -Eq '^[A-Za-z0-9_-]{12,}$$' || (echo "APP_PASSWORD trong .env phải có ít nhất 12 ký tự, chỉ gồm chữ không dấu, số, - và _. Sửa lại, hoặc xoá dòng đó để tạo tự động." >&2; exit 1)
 
 up: env ## Build và chạy toàn bộ stack
 	$(COMPOSE) up -d --build --wait
@@ -15,7 +17,7 @@ up: env ## Build và chạy toàn bộ stack
 down: ## Dừng stack (giữ dữ liệu)
 	$(COMPOSE) down
 
-restart: ## Build lại và khởi động lại api + worker + web
+restart: env ## Build lại và khởi động lại api + worker + web
 	$(COMPOSE) up -d --build --wait api worker web
 
 logs: ## Xem log (vd: make logs s=worker)
@@ -26,6 +28,9 @@ ps: ## Trạng thái các container
 
 phone: ## In địa chỉ mở web app trên điện thoại (chung Wi-Fi)
 	@echo "http://$$(ipconfig getifaddr en0 || ipconfig getifaddr en1):$$($(COMPOSE) port web 8080 | cut -d: -f2)"
+
+password: env ## In mật khẩu đăng nhập
+	@sed -n 's/^APP_PASSWORD=//p' .env | tail -1
 
 check: ## Lint + typecheck + unit test, giống CI (chạy trước khi push)
 	cd api && npm ci --silent && npm run lint && npm run typecheck && npm test

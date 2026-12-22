@@ -104,6 +104,7 @@ jobs:
     timeout-minutes: 20
     env:
       AI_PROVIDER: mock
+      APP_PASSWORD: chi-dung-trong-ci # stack tạm trên runner, không phải mật khẩu thật
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

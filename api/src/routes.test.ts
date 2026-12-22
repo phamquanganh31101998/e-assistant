@@ -4,6 +4,7 @@ import { after, afterEach, beforeEach, mock, test } from "node:test";
 // Cấu hình được đọc lúc import, nên phải đặt biến môi trường trước rồi mới import động.
 Object.assign(process.env, {
   LOG_LEVEL: "silent",
+  APP_PASSWORD: "test-password",
   DATABASE_URL: "postgres://test:test@127.0.0.1:1/test",
   REDIS_URL: "redis://127.0.0.1:1",
   S3_ENDPOINT: "http://127.0.0.1:1",
@@ -14,6 +15,8 @@ const { db, redis, s3 } = await import("./clients.js");
 redis.on("error", () => {}); // không có Redis thật, bỏ qua lỗi kết nối
 redis.disconnect();
 const { buildApp } = await import("./app.js");
+const { createSession } = await import("./auth.js");
+const headers = { cookie: `session=${createSession()}` };
 const app = await buildApp();
 
 const ID = "3f2b8c1e-0000-4000-8000-000000000001";
@@ -44,11 +47,11 @@ function upload(type: string, { note, size = 10 }: { note?: string; size?: numbe
   const form = new FormData();
   if (note !== undefined) form.append("note", note);
   form.append("image", new Blob([new Uint8Array(size)], { type }), "bai.png");
-  return app.inject({ method: "POST", url: "/submissions", payload: form });
+  return app.inject({ method: "POST", url: "/submissions", headers, payload: form });
 }
 
 const ask = (question: unknown, id = ID) =>
-  app.inject({ method: "POST", url: `/submissions/${id}/messages`, payload: { question } });
+  app.inject({ method: "POST", url: `/submissions/${id}/messages`, headers, payload: { question } });
 
 test("upload đúng: 202, lưu ảnh, tạo bản ghi và đẩy job", async () => {
   const res = await upload("image/png", { note: "  giải thích giới từ " });
@@ -70,8 +73,8 @@ test("upload sai: từ chối mà không lưu gì", async () => {
 
 test("xem bài: 400 khi id sai định dạng, 404 khi không có", async () => {
   for (const path of ["", "/image"]) {
-    assert.equal((await app.inject(`/submissions/abc${path}`)).statusCode, 400);
-    assert.equal((await app.inject(`/submissions/${ID}${path}`)).statusCode, 404);
+    assert.equal((await app.inject({ url: `/submissions/abc${path}`, headers })).statusCode, 400);
+    assert.equal((await app.inject({ url: `/submissions/${ID}${path}`, headers })).statusCode, 404);
   }
 });
 
