@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
 import { type HistoryItem, listSubmissions, LOGGED_OUT, logout } from "../api.ts";
+import { prefetch } from "../offline.ts";
+import { turnPushOff } from "../push.ts";
+import { Notifications } from "./Notifications.tsx";
 
 const formatDate = new Intl.DateTimeFormat("vi-VN", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
 
@@ -11,6 +14,8 @@ function summary(item: HistoryItem): string {
 
 export function History() {
   const [items, setItems] = useState<HistoryItem[] | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [more, setMore] = useState<"idle" | "loading" | "error">("idle");
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [logoutError, setLogoutError] = useState(false);
@@ -19,13 +24,30 @@ export function History() {
     const ctrl = new AbortController();
     setError(false);
     listSubmissions(ctrl.signal)
-      .then((r) => setItems(r.items))
+      .then((r) => {
+        setItems(r.items);
+        setHasMore(r.hasMore);
+        prefetch(r.items, ctrl.signal).catch(() => {}); // tải sẵn không được thì thôi
+      })
       .catch(() => { if (!ctrl.signal.aborted) setError(true); });
     return () => ctrl.abort();
   }, [attempt]);
 
+  async function loadMore() {
+    setMore("loading");
+    try {
+      const page = await listSubmissions(undefined, items!.at(-1)!.id);
+      setItems([...items!, ...page.items]);
+      setHasMore(page.hasMore);
+      setMore("idle");
+    } catch {
+      setMore("error");
+    }
+  }
+
   async function leave() {
     try {
+      await turnPushOff().catch(() => {}); // máy đã đăng xuất thì không nhận thông báo nữa
       await logout();
       window.dispatchEvent(new Event(LOGGED_OUT));
     } catch {
@@ -60,6 +82,13 @@ export function History() {
           ))}
         </ul>
       )}
+      {!error && hasMore && (
+        <div>
+          <button disabled={more === "loading"} onClick={loadMore}>{more === "loading" ? "Đang tải…" : "Xem bài cũ hơn"}</button>
+          {more === "error" && <p className="error" role="alert">Không tải thêm được. Kiểm tra kết nối rồi thử lại.</p>}
+        </div>
+      )}
+      <Notifications />
       <div>
         <button onClick={leave}>Đăng xuất</button>
         {logoutError && <p className="error" role="alert">Chưa đăng xuất được. Kiểm tra kết nối rồi thử lại.</p>}

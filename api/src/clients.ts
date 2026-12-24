@@ -1,7 +1,7 @@
 import type { Readable } from "node:stream";
 import pg from "pg";
 import { Redis } from "ioredis";
-import { CreateBucketCommand, GetObjectCommand, HeadBucketCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { CreateBucketCommand, DeleteObjectCommand, GetObjectCommand, HeadBucketCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { config } from "./config.js";
 
 export const db = new pg.Pool({ connectionString: config.databaseUrl, max: 10 });
@@ -30,6 +30,10 @@ export async function putImage(key: string, body: Buffer, contentType: string): 
 export async function getImage(key: string): Promise<Readable> {
   const { Body } = await s3.send(new GetObjectCommand({ Bucket: config.s3.bucket, Key: key }));
   return Body as Readable; // trong Node, Body luôn là Readable stream
+}
+
+export async function deleteImage(key: string): Promise<void> {
+  await s3.send(new DeleteObjectCommand({ Bucket: config.s3.bucket, Key: key }));
 }
 
 // Có messageId là job trả lời câu hỏi tiếp theo, không có là job chữa bài.

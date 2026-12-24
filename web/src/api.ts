@@ -41,6 +41,13 @@ export interface HistoryItem {
   mistakeCount: number | null;
 }
 
+export interface PracticeItem {
+  submissionId: string;
+  mistakeIndex: number;
+  originalText: string;
+  mistakes: Mistake[];
+}
+
 export class HttpError extends Error {
   status: number;
   constructor(status: number) {
@@ -50,36 +57,49 @@ export class HttpError extends Error {
 }
 
 export const LOGGED_OUT = "logged-out"; // App nghe sự kiện này để hiện màn hình đăng nhập
+export const SAVED_COPY = "saved-copy"; // detail: true khi đang xem bản lưu trên máy vì mất kết nối
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, init);
+  window.dispatchEvent(new CustomEvent(SAVED_COPY, { detail: res.headers.has("X-Saved-Copy") }));
   if (res.status === 401) window.dispatchEvent(new Event(LOGGED_OUT));
   if (!res.ok) throw new HttpError(res.status);
   return res.json() as Promise<T>;
 }
 
-export const checkSession = () => request<unknown>("/session");
+// Có giới hạn thời gian vì app chờ kết quả này rồi mới hiện: server treo thì vẫn vào xem được bản đã lưu.
+export const checkSession = () => request<unknown>("/session", { signal: AbortSignal.timeout(4000) });
 export const logout = () => request<unknown>("/logout", { method: "POST" });
-export const login = (password: string) =>
-  request<unknown>("/login", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ password }),
-  });
+
+const withBody = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+export const login = (password: string) => request<unknown>("/login", withBody("POST", { password }));
 
 export const imageUrl = (id: string) => `/api/submissions/${id}/image`;
 export const getSubmission = (id: string, signal: AbortSignal) => request<Submission>(`/submissions/${id}`, { signal });
-export const listSubmissions = (signal: AbortSignal) => request<{ items: HistoryItem[] }>("/submissions", { signal });
+export const listSubmissions = (signal?: AbortSignal, before?: string) =>
+  request<{ items: HistoryItem[]; hasMore: boolean }>(`/submissions${before ? `?before=${before}` : ""}`, { signal });
+export const deleteSubmission = (id: string) => request<unknown>(`/submissions/${id}`, { method: "DELETE" });
+
+export const listPractice = (signal: AbortSignal) =>
+  request<{ items: PracticeItem[]; total: number; nextDueAt: string | null }>("/practice", { signal });
+export const answerPractice = (item: PracticeItem, correct: boolean) =>
+  request<unknown>(`/practice/${item.submissionId}/${item.mistakeIndex}`, withBody("POST", { correct }));
+
+export const pushKey = () => request<{ key: string }>("/push/key");
+export const savePushSubscription = (s: PushSubscription) => request<unknown>("/push/subscriptions", withBody("POST", s));
+export const deletePushSubscription = (endpoint: string) =>
+  request<unknown>("/push/subscriptions", withBody("DELETE", { endpoint }));
 
 export const listMessages = (id: string, signal: AbortSignal) =>
   request<{ items: Message[] }>(`/submissions/${id}/messages`, { signal });
 
 export const askQuestion = (id: string, question: string) =>
-  request<{ id: string }>(`/submissions/${id}/messages`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ question }),
-  });
+  request<{ id: string }>(`/submissions/${id}/messages`, withBody("POST", { question }));
 
 export function createSubmission(image: Blob, note: string): Promise<{ id: string }> {
   const form = new FormData();

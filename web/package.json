@@ -10,7 +10,7 @@
     "dev": "vite --host",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint --deny-warnings src",
+    "lint": "oxlint --deny-warnings src public/sw.js",
     "test": "node --test \"src/**/*.test.ts\""
   },
   "dependencies": {

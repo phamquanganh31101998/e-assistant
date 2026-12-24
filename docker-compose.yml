@@ -91,6 +91,7 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
       EXPLANATION_LANGUAGE: ${EXPLANATION_LANGUAGE:-Vietnamese}
+      PUSH_SUBJECT: ${PUSH_SUBJECT:-https://example.com}
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
       JOB_TIMEOUT: 90s
     # Cho worker đủ thời gian xử lý nốt job đang chạy trước khi bị kill (mặc định chỉ 10s).

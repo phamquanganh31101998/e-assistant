@@ -26,6 +26,8 @@ type Config struct {
 	OpenAIBaseURL       string
 	ExplanationLanguage string
 
+	PushSubject string // địa chỉ liên hệ (https:// hoặc mailto:) gửi kèm cho máy chủ thông báo
+
 	Concurrency int
 	JobTimeout  time.Duration
 	MaxAttempts int
@@ -49,6 +51,7 @@ func Load() (Config, error) {
 		OpenAIModel:         getenv("OPENAI_MODEL", "gpt-4o-mini"),
 		OpenAIBaseURL:       getenv("OPENAI_BASE_URL", "https://api.openai.com/v1"),
 		ExplanationLanguage: getenv("EXPLANATION_LANGUAGE", "Vietnamese"),
+		PushSubject:         getenv("PUSH_SUBJECT", "https://example.com"),
 		HealthAddr:          getenv("HEALTH_ADDR", ":8081"),
 		LogLevel:            getenv("LOG_LEVEL", "info"),
 	}

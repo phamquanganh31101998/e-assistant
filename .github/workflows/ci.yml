@@ -127,7 +127,7 @@ jobs:
       - name: Chạy stack
         run: docker compose up -d --no-build --wait --wait-timeout 180
       - name: Test end-to-end qua nginx
-        run: API_URL=http://localhost:8088/api ./scripts/e2e.sh
+        run: E2E_FULL=1 API_URL=http://localhost:8088/api ./scripts/e2e.sh
       - name: Log các container
         if: failure()
         run: docker compose ps -a; docker compose logs --no-color --tail=200

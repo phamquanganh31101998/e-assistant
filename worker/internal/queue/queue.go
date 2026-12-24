@@ -38,9 +38,18 @@ func New(ctx context.Context, url, name string) (*Queue, error) {
 
 func (q *Queue) Close() error { return q.rdb.Close() }
 
+// Push đẩy lại job chữa bài.
+func (q *Queue) Push(ctx context.Context, submissionID string) error {
+	data, err := json.Marshal(Job{SubmissionID: submissionID, EnqueuedAt: time.Now().UTC().Format(time.RFC3339)})
+	if err != nil {
+		return err
+	}
+	return q.rdb.LPush(ctx, q.name, data).Err()
+}
+
 // Pop chờ tối đa `wait` để lấy một job.
 // Lưu ý: BRPOP xoá job khỏi queue ngay khi lấy ra, nên worker chết giữa chừng sẽ làm mất job.
-// Đây là điểm sẽ cải tiến sau (reliable queue với BLMOVE, hoặc SQS có visibility timeout).
+// Processor.Recover tìm những bài bị kẹt như vậy trong database và đẩy lại.
 func (q *Queue) Pop(ctx context.Context, wait time.Duration) (Job, error) {
 	res, err := q.rdb.BRPop(ctx, wait, q.name).Result()
 	if errors.Is(err, redis.Nil) {

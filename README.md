@@ -60,11 +60,17 @@ make phone   # in ra địa chỉ, vd http://192.168.1.10:8088
 
 Mở địa chỉ đó bằng Safari, bấm nút Chia sẻ, chọn **Thêm vào MH chính**, rồi mở app từ đó và đăng nhập. App ngoài MH chính không dùng chung đăng nhập với Safari. Trên máy tính thì mở <http://localhost:8088>.
 
+### Xem khi mất mạng và thông báo đẩy
+
+Hai tính năng này dùng service worker, và trình duyệt chỉ cho chạy qua **HTTPS** hoặc `localhost`. Mở bằng địa chỉ `make phone` (HTTP) thì chưa có, phải chờ deploy lên server có HTTPS. Trên máy tính thử được ngay ở <http://localhost:8088>.
+
+Trên iPhone, thông báo chỉ có khi mở app từ Màn hình chính (iOS 16.4 trở lên). Khi deploy, nên đặt `PUSH_SUBJECT` trong `.env` là địa chỉ liên hệ thật.
+
 ### Sửa giao diện
 
 ```bash
 cd web && npm install && npm run dev   # tự tải lại khi sửa code, cần `make up` chạy sẵn
-npm test                               # test phần đánh dấu lỗi trên bài
+npm test                               # test đánh dấu lỗi, luyện tập, cắt ảnh
 ```
 
 ### Dùng AI thật
@@ -101,11 +107,16 @@ Trừ `/login`, `/logout`, `/healthz` và `/readyz`, mọi route đều cần co
 | `POST` | `/logout` | Xoá cookie |
 | `GET` | `/session` | Kiểm tra đăng nhập và gia hạn cookie |
 | `POST` | `/submissions` | `multipart/form-data`, field `note` (không bắt buộc, tối đa 1000 ký tự, đứng trước ảnh) và `image` (jpeg/png/webp/heic, tối đa 10MB) → `202 {id, status}` |
-| `GET` | `/submissions` | 50 bài mới nhất (tóm tắt) |
+| `GET` | `/submissions?before=<id>` | Lịch sử (tóm tắt), mỗi trang 50 bài, mới nhất trước. `before` là id bài cuối của trang trước |
 | `GET` | `/submissions/:id/image` | Ảnh bài làm |
 | `GET` | `/submissions/:id` | Trạng thái (`pending`/`processing`/`done`/`failed`) và kết quả |
 | `POST` | `/submissions/:id/messages` | Hỏi tiếp về bài đã chữa, JSON `{question}` → `202 {id, status}` |
 | `GET` | `/submissions/:id/messages` | Các câu hỏi và câu trả lời của bài |
+| `DELETE` | `/submissions/:id` | Xoá hẳn bài: ảnh, kết quả, hội thoại và phần luyện tập |
+| `GET` | `/practice` | Tối đa 20 câu tới hạn luyện, kèm `total` và `nextDueAt` |
+| `POST` | `/practice/:id/:index` | Ghi kết quả luyện lỗi thứ `index` của bài, JSON `{correct}` |
+| `GET` | `/push/key` | Khoá công khai để đăng ký thông báo đẩy |
+| `POST`, `DELETE` | `/push/subscriptions` | Bật, tắt thông báo cho một thiết bị |
 | `GET` | `/healthz` | Liveness |
 | `GET` | `/readyz` | Readiness (kiểm tra Postgres, Redis, storage) |
 

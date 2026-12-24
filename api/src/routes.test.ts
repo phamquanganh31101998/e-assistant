@@ -78,6 +78,64 @@ test("xem bài: 400 khi id sai định dạng, 404 khi không có", async () => 
   }
 });
 
+test("lịch sử: báo còn trang sau và từ chối con trỏ sai", async () => {
+  rows = () => Array.from({ length: 51 }, () => ({ id: ID, status: "done" }));
+  const page = (await app.inject({ url: `/submissions?before=${ID}`, headers })).json();
+  assert.deepEqual([page.items.length, page.hasMore], [50, true]);
+  assert.deepEqual(calls.query[0].params, [ID]);
+  assert.equal((await app.inject({ url: "/submissions?before=abc", headers })).statusCode, 400);
+});
+
+test("xoá bài: xoá ảnh rồi mới xoá bản ghi; lỗi storage thì giữ bản ghi", async () => {
+  const remove = (id = ID) => app.inject({ method: "DELETE", url: `/submissions/${id}`, headers });
+  const deletes = () => calls.query.filter((q) => q.sql.startsWith("DELETE")).length;
+  assert.equal((await remove("abc")).statusCode, 400);
+  assert.equal((await remove()).statusCode, 404);
+
+  rows = (sql) => (sql.startsWith("SELECT image_key") ? [{ image_key: "k" }] : []);
+  assert.equal((await remove()).statusCode, 200);
+  assert.deepEqual([calls.s3, deletes()], [1, 1]);
+
+  mock.method(s3, "send", async () => {
+    throw new Error("storage down");
+  });
+  assert.equal((await remove()).statusCode, 500);
+  assert.equal(deletes(), 1);
+});
+
+test("luyện tập: kiểm tra đầu vào, 404 khi câu không tồn tại", async () => {
+  const answer = (path: string, payload: object) => app.inject({ method: "POST", url: `/practice/${path}`, headers, payload });
+  assert.equal((await answer("abc/0", { correct: true })).statusCode, 400);
+  assert.equal((await answer(`${ID}/-1`, { correct: true })).statusCode, 400);
+  assert.equal((await answer(`${ID}/0`, { correct: "yes" })).statusCode, 400);
+  assert.equal(calls.query.length, 0);
+  assert.equal((await answer(`${ID}/9`, { correct: true })).statusCode, 404);
+
+  rows = () => [{ due_at: "2027-01-01T00:00:00Z" }];
+  assert.equal((await answer(`${ID}/2`, { correct: false })).statusCode, 200);
+  assert.deepEqual(calls.query.at(-1)!.params, [ID, 2, false]);
+});
+
+test("thông báo: chỉ nhận máy chủ thông báo của trình duyệt", async () => {
+  const keys = { p256dh: "B".repeat(87), auth: "a".repeat(22) };
+  const subscribe = (endpoint: string, k: object = keys) =>
+    app.inject({ method: "POST", url: "/push/subscriptions", headers, payload: { endpoint, keys: k } });
+  for (const bad of [
+    "http://web.push.apple.com/x",
+    "https://web.push.apple.com.evil.test/x",
+    "https://evilpush.apple.com.test/x",
+    "https://notpush.apple.com/x",
+    "https://redis:6379/",
+    "abc",
+  ]) {
+    assert.equal((await subscribe(bad)).statusCode, 400, bad);
+  }
+  assert.equal((await subscribe("https://web.push.apple.com/x", { auth: "a" })).statusCode, 400);
+  assert.equal(calls.query.length, 0);
+  assert.equal((await subscribe("https://web.push.apple.com/x")).statusCode, 200);
+  assert.equal((await subscribe("https://fcm.googleapis.com/fcm/send/x")).statusCode, 200);
+});
+
 test("hỏi tiếp: 202 và đẩy job kèm messageId", async () => {
   rows = (sql) => (sql.startsWith("SELECT status") ? [{ status: "done" }] : sql.startsWith("INSERT") ? [{ id: "m1" }] : []);
   const res = await ask("Tại sao?");

@@ -6,6 +6,9 @@ import "./styles.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
+import { registerServiceWorker } from "./offline.ts";
+
+if (import.meta.env.PROD) registerServiceWorker(); // lúc dev thì cache chỉ gây rối
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
