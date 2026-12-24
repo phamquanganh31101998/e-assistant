@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
-import { checkSession, LOGGED_OUT } from "./api.ts";
+import { checkSession, LOGGED_OUT, SAVED_COPY } from "./api.ts";
+import { forgetAll } from "./offline.ts";
 import { Capture } from "./screens/Capture.tsx";
 import { History } from "./screens/History.tsx";
 import { Login } from "./screens/Login.tsx";
+import { Practice } from "./screens/Practice.tsx";
 import { Result } from "./screens/Result.tsx";
 
 function useHash(): string {
@@ -22,7 +24,10 @@ function useHash(): string {
 function useLoggedIn() {
   const [loggedIn, setLoggedIn] = useState<boolean | null>(null);
   useEffect(() => {
-    const onLoggedOut = () => setLoggedIn(false);
+    const onLoggedOut = () => {
+      setLoggedIn(false);
+      void forgetAll();
+    };
     window.addEventListener(LOGGED_OUT, onLoggedOut);
     checkSession()
       .then(() => setLoggedIn(true))
@@ -33,20 +38,36 @@ function useLoggedIn() {
   return [loggedIn, setLoggedIn] as const;
 }
 
+function useSavedCopy(): boolean {
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    const onChange = (e: Event) => setSaved((e as CustomEvent<boolean>).detail);
+    window.addEventListener(SAVED_COPY, onChange);
+    return () => window.removeEventListener(SAVED_COPY, onChange);
+  }, []);
+  return saved;
+}
+
 export function App() {
   const hash = useHash();
   const [loggedIn, setLoggedIn] = useLoggedIn();
+  const savedCopy = useSavedCopy();
   const id = hash.match(/^#\/bai\/([0-9a-f-]{36})$/i)?.[1];
   const onHistory = hash === "#/lich-su";
+  const onPractice = hash === "#/luyen-tap";
 
   if (loggedIn === null) return null;
   if (!loggedIn) return <Login onDone={() => setLoggedIn(true)} />;
 
   return (
     <>
-      <main>{id ? <Result key={id} id={id} /> : onHistory ? <History /> : <Capture />}</main>
+      <main>
+        {savedCopy && <p className="notice" role="status">Mất kết nối tới máy chủ. Bạn đang xem bản đã lưu trên máy.</p>}
+        {id ? <Result key={id} id={id} /> : onHistory ? <History /> : onPractice ? <Practice /> : <Capture />}
+      </main>
       <nav aria-label="Điều hướng chính">
-        <a href="#/" aria-current={!id && !onHistory ? "page" : undefined}>Chụp bài</a>
+        <a href="#/" aria-current={!id && !onHistory && !onPractice ? "page" : undefined}>Chụp bài</a>
+        <a href="#/luyen-tap" aria-current={onPractice ? "page" : undefined}>Luyện tập</a>
         <a href="#/lich-su" aria-current={onHistory ? "page" : undefined}>Lịch sử</a>
       </nav>
     </>

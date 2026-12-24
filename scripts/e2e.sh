@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Test end-to-end: đăng nhập → upload ảnh → chờ worker xử lý → in kết quả.
 # Dùng: ./scripts/e2e.sh [đường_dẫn_ảnh]   (mặc định: samples/weekend.png)
+# E2E_FULL=1: thử thêm lịch sử, luyện tập và xoá bài. Chỉ dùng với AI mock, vì cần bài chắc chắn có lỗi.
 set -euo pipefail
 
 API_URL="${API_URL:-http://localhost:3000}"
@@ -17,6 +18,45 @@ case "$(echo "$IMAGE" | tr '[:upper:]' '[:lower:]')" in  # tương thích bash 3
   *.heic) TYPE=image/heic ;;
   *) echo "Không nhận ra định dạng ảnh: $IMAGE" >&2; exit 1 ;;
 esac
+
+# request METHOD ĐƯỜNG_DẪN MÃ_MONG_ĐỢI [JSON]: gọi API, báo lỗi nếu sai mã, in nội dung trả về.
+request() {
+  local body code
+  body=$(curl -s -b "$COOKIES" -X "$1" -w '\n%{http_code}' ${4:+-H 'Content-Type: application/json' -d "$4"} "$API_URL$2")
+  code=${body##*$'\n'}
+  [ "$code" = "$3" ] || { echo "  $1 $2: mong đợi $3, nhận được $code: $body" >&2; exit 1; }
+  echo "${body%$'\n'*}"
+}
+
+# contains NỘI_DUNG CHUỖI yes|no
+contains() {
+  local found=no
+  case "$1" in *"$2"*) found=yes ;; esac
+  [ "$found" = "$3" ] || { echo "  '$2' trong kết quả: mong đợi $3, nhận được $found: $1" >&2; exit 1; }
+}
+
+full() {
+  local item="\"submissionId\":\"$ID\",\"mistakeIndex\":"
+  echo "→ Lịch sử có bài vừa gửi, trang sau thì không"
+  contains "$(request GET /submissions 200)" "$ID" yes
+  contains "$(request GET "/submissions?before=$ID" 200)" "$ID" no
+
+  echo "→ Luyện tập: câu làm đúng và câu làm sai đều tạm rời danh sách"
+  contains "$(request GET /practice 200)" "${item}0" yes
+  request POST "/practice/$ID/0" 200 '{"correct":true}'
+  request POST "/practice/$ID/1" 200 '{"correct":false}'
+  request POST "/practice/$ID/99" 404 '{"correct":true}' >/dev/null
+  contains "$(request GET /practice 200)" "$item" no
+
+  echo "→ Khoá thông báo đẩy đã được tạo"
+  contains "$(request GET /push/key 200)" '"key":"B' yes
+
+  echo "→ Xoá bài: mất cả kết quả lẫn ảnh"
+  request GET "/submissions/$ID/image" 200 >/dev/null 2>&1
+  request DELETE "/submissions/$ID" 200 >/dev/null
+  request GET "/submissions/$ID" 404 >/dev/null
+  request GET "/submissions/$ID/image" 404 >/dev/null
+}
 
 echo "→ Kiểm tra API sẵn sàng ($API_URL/readyz)"
 curl -fsS "$API_URL/readyz" >/dev/null
@@ -42,6 +82,7 @@ for ((i = 0; i < TIMEOUT; i += 2)); do
     done)
       echo " ✓"
       if command -v jq >/dev/null; then echo "$RESULT" | jq .; else echo "$RESULT"; fi
+      [ "${E2E_FULL:-}" != 1 ] || full
       exit 0 ;;
     failed)
       echo " ✗"

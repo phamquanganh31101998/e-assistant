@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -79,6 +80,68 @@ func (d *DB) SaveResult(ctx context.Context, id, provider string, r ai.Result, u
 
 func (d *DB) MarkFailed(ctx context.Context, id, reason string) error {
 	_, err := d.pool.Exec(ctx, `UPDATE submissions SET status = 'failed', error = $2, updated_at = now() WHERE id = $1`, id, reason)
+	return err
+}
+
+// maxClaims giới hạn số lần chữa lại một bài làm worker chết, để không gọi AI (tốn tiền) mãi.
+const maxClaims = 3
+
+// RecoverStuck trả bài bị kẹt về pending: đang xử lý lâu hơn mức một job được phép chạy (worker đã chết),
+// hoặc chờ quá 10 phút (job mất khỏi queue). Bài kẹt quá nhiều lần thì chuyển sang failed.
+func (d *DB) RecoverStuck(ctx context.Context, processingLimit time.Duration) (requeue, failed []string, err error) {
+	rows, err := d.pool.Query(ctx, `
+		UPDATE submissions
+		   SET status = CASE WHEN status = 'processing' AND attempts >= $2 THEN 'failed' ELSE 'pending' END,
+		       error  = CASE WHEN status = 'processing' AND attempts >= $2 THEN 'worker stopped while processing' END,
+		       updated_at = now()
+		 WHERE (status = 'processing' AND updated_at < now() - make_interval(secs => $1))
+		    OR (status = 'pending' AND updated_at < now() - interval '10 minutes')
+		RETURNING id, status`, processingLimit.Seconds(), maxClaims)
+	if err != nil {
+		return nil, nil, err
+	}
+	var id, status string
+	_, err = pgx.ForEachRow(rows, []any{&id, &status}, func() error {
+		if status == "failed" {
+			failed = append(failed, id)
+		} else {
+			requeue = append(requeue, id)
+		}
+		return nil
+	})
+	return requeue, failed, err
+}
+
+// PushKeys trả về cặp khoá VAPID, tạo bằng generate nếu chưa có. Nhiều worker cùng tạo thì chỉ một cặp được giữ.
+func (d *DB) PushKeys(ctx context.Context, generate func() (private, public string, err error)) (private, public string, err error) {
+	const query = `SELECT private_key, public_key FROM push_keys`
+	err = d.pool.QueryRow(ctx, query).Scan(&private, &public)
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return private, public, err
+	}
+	if private, public, err = generate(); err != nil {
+		return "", "", err
+	}
+	if _, err = d.pool.Exec(ctx, `
+		INSERT INTO push_keys (private_key, public_key) VALUES ($1, $2) ON CONFLICT DO NOTHING`, private, public); err != nil {
+		return "", "", err
+	}
+	err = d.pool.QueryRow(ctx, query).Scan(&private, &public)
+	return private, public, err
+}
+
+type PushSubscription struct{ Endpoint, P256dh, Auth string }
+
+func (d *DB) PushSubscriptions(ctx context.Context) ([]PushSubscription, error) {
+	rows, err := d.pool.Query(ctx, `SELECT endpoint, p256dh, auth FROM push_subscriptions`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[PushSubscription])
+}
+
+func (d *DB) DeletePushSubscription(ctx context.Context, endpoint string) error {
+	_, err := d.pool.Exec(ctx, `DELETE FROM push_subscriptions WHERE endpoint = $1`, endpoint)
 	return err
 }
 

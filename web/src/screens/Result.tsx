@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { getSubmission, imageUrl, type Submission } from "../api.ts";
+import { deleteSubmission, getSubmission, HttpError, imageUrl, type Submission } from "../api.ts";
 import { wrongSentences } from "../markup.ts";
+import { forget } from "../offline.ts";
 import { Chat } from "./Chat.tsx";
+import { Notifications } from "./Notifications.tsx";
 
 const POLL_MS = 2000;
 
@@ -18,6 +20,7 @@ const TYPE_LABELS: Record<string, string> = {
 function useSubmission(id: string) {
   const [submission, setSubmission] = useState<Submission | null>(null);
   const [offline, setOffline] = useState(false);
+  const [missing, setMissing] = useState(false);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -28,8 +31,9 @@ function useSubmission(id: string) {
         setSubmission(s);
         setOffline(false);
         if (s.status === "done" || s.status === "failed") return;
-      } catch {
+      } catch (err) {
         if (ctrl.signal.aborted) return;
+        if (err instanceof HttpError && err.status === 404) return setMissing(true);
         setOffline(true);
       }
       if (!ctrl.signal.aborted) timer = window.setTimeout(poll, POLL_MS);
@@ -41,12 +45,14 @@ function useSubmission(id: string) {
     };
   }, [id]);
 
-  return { submission, offline };
+  return { submission, offline, missing };
 }
 
 export function Result({ id }: { id: string }) {
-  const { submission, offline } = useSubmission(id);
+  const { submission, offline, missing } = useSubmission(id);
   const result = submission?.result;
+
+  if (missing) return <><h1>Bài này đã bị xoá</h1><p><a href="#/lich-su">Về Lịch sử</a></p></>;
 
   if (submission?.status === "failed") {
     return (
@@ -55,6 +61,7 @@ export function Result({ id }: { id: string }) {
         <p>Dịch vụ AI không trả về kết quả. Hãy chụp lại và gửi lần nữa.</p>
         <details className="tech"><summary>Chi tiết lỗi</summary><p>{submission.error}</p></details>
         <Photo id={id} open />
+        <Delete id={id} />
       </>
     );
   }
@@ -68,7 +75,9 @@ export function Result({ id }: { id: string }) {
             ? "Mất kết nối tới máy chủ. Đang thử lại…"
             : "Thường mất dưới một phút. Bạn có thể rời trang này, bài sẽ nằm trong Lịch sử."}
         </p>
+        <Notifications onlyOffer />
         <Photo id={id} open />
+        {submission && <Delete id={id} />}
       </>
     );
   }
@@ -154,15 +163,58 @@ function Corrected({ id, note, result }: { id: string; note: string | null; resu
       )}
 
       <Chat id={id} />
+      <Delete id={id} />
     </>
   );
 }
 
+function Delete({ id }: { id: string }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const confirm = useRef<HTMLDivElement>(null);
+
+  // Nút nằm cuối trang nên phần xác nhận mở ra bị thanh điều hướng che.
+  useEffect(() => { if (asking) confirm.current?.scrollIntoView({ block: "center" }); }, [asking]);
+
+  async function remove() {
+    setBusy(true);
+    setError(false);
+    try {
+      await deleteSubmission(id).catch((err: unknown) => {
+        if (!(err instanceof HttpError && err.status === 404)) throw err; // đã xoá từ trước
+      });
+      await forget(id).catch(() => {});
+      location.replace("#/lich-su"); // bấm Quay lại không trở về bài đã xoá
+    } catch {
+      setError(true);
+      setBusy(false);
+    }
+  }
+
+  if (!asking) return <div><button onClick={() => setAsking(true)}>Xoá bài này</button></div>;
+  return (
+    <div className="ask" ref={confirm} role="group" aria-label="Xác nhận xoá bài">
+      <p>Xoá hẳn bài này? Ảnh, phần chữa, các câu hỏi và phần luyện tập của bài sẽ mất, không lấy lại được.</p>
+      {error && <p className="error" role="alert">Chưa xoá được. Kiểm tra kết nối rồi thử lại.</p>}
+      <div className="row">
+        <button autoFocus disabled={busy} onClick={() => setAsking(false)}>Giữ lại</button>
+        <button className="danger" disabled={busy} onClick={remove}>{busy ? "Đang xoá…" : "Xoá bài"}</button>
+      </div>
+    </div>
+  );
+}
+
 function Photo({ id, open }: { id: string; open: boolean }) {
+  const [failed, setFailed] = useState(false);
   return (
     <details className="original" open={open}>
       <summary>Ảnh bài làm</summary>
-      <img className="photo" src={imageUrl(id)} alt="Ảnh bài làm đã gửi" />
+      {failed ? (
+        <p className="muted">Không tải được ảnh. Ảnh chỉ xem được khi có mạng, hoặc khi đã mở bài này trước đó.</p>
+      ) : (
+        <img className="photo" src={imageUrl(id)} alt="Ảnh bài làm đã gửi" onError={() => setFailed(true)} />
+      )}
     </details>
   );
 }

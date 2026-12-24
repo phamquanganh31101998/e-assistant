@@ -16,6 +16,7 @@ import (
 	"github.com/phamquanganh31101998/e-assistant/worker/internal/ai"
 	"github.com/phamquanganh31101998/e-assistant/worker/internal/config"
 	"github.com/phamquanganh31101998/e-assistant/worker/internal/job"
+	"github.com/phamquanganh31101998/e-assistant/worker/internal/push"
 	"github.com/phamquanganh31101998/e-assistant/worker/internal/queue"
 	"github.com/phamquanganh31101998/e-assistant/worker/internal/store"
 )
@@ -71,7 +72,12 @@ func run() error {
 		return fmt.Errorf("unknown AI_PROVIDER %q", cfg.AIProvider)
 	}
 
-	proc := &job.Processor{DB: db, Objects: objects, AI: corrector, MaxAttempts: cfg.MaxAttempts, Log: log}
+	notifier, err := push.New(ctx, db, cfg.PushSubject, log)
+	if err != nil {
+		return fmt.Errorf("push keys: %w", err)
+	}
+
+	proc := &job.Processor{DB: db, Objects: objects, AI: corrector, Notifier: notifier, MaxAttempts: cfg.MaxAttempts, Log: log}
 
 	health := startHealthServer(cfg.HealthAddr, log)
 	log.Info("worker started", "concurrency", cfg.Concurrency, "provider", corrector.Name(), "queue", cfg.QueueName)
@@ -84,6 +90,12 @@ func run() error {
 			loop(ctx, i, q, proc, cfg.JobTimeout, log)
 		}()
 	}
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		recoverLoop(ctx, q, proc, cfg.JobTimeout+time.Minute, log)
+	}()
 
 	<-ctx.Done()
 	log.Info("shutdown signal received, waiting for in-flight jobs")
@@ -119,6 +131,22 @@ func loop(ctx context.Context, id int, q *queue.Queue, proc *job.Processor, time
 			log.Error("job error", "submission_id", j.SubmissionID, "error", err)
 		}
 		cancel()
+	}
+}
+
+// recoverLoop tìm bài bị kẹt ngay khi khởi động, rồi mỗi phút một lần.
+func recoverLoop(ctx context.Context, q *queue.Queue, proc *job.Processor, limit time.Duration, log *slog.Logger) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		if err := proc.Recover(ctx, q, limit); err != nil && ctx.Err() == nil {
+			log.Error("recover failed", "error", err)
+		}
+		select {
+		case <-ticker.C:
+		case <-ctx.Done():
+			return
+		}
 	}
 }
 

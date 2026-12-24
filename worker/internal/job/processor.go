@@ -18,8 +18,37 @@ type Processor struct {
 	DB          *store.DB
 	Objects     *store.Objects
 	AI          ai.Corrector
+	Notifier    Notifier
 	MaxAttempts int
 	Log         *slog.Logger
+}
+
+// Notifier báo cho điện thoại khi một bài xử lý xong.
+type Notifier interface {
+	Notify(ctx context.Context, submissionID, title, body string)
+}
+
+// Recover đẩy lại những bài bị kẹt vì worker chết giữa chừng. limit là thời gian tối đa một job được chạy.
+func (p *Processor) Recover(ctx context.Context, q *queue.Queue, limit time.Duration) error {
+	requeue, failed, err := p.DB.RecoverStuck(ctx, limit)
+	if err != nil {
+		return fmt.Errorf("recover stuck submissions: %w", err)
+	}
+	for _, id := range failed {
+		p.Log.Error("submission stuck too many times, giving up", "submission_id", id)
+		p.notifyFailed(ctx, id)
+	}
+	for _, id := range requeue {
+		p.Log.Warn("submission was stuck, requeueing", "submission_id", id)
+		if err := q.Push(ctx, id); err != nil {
+			return fmt.Errorf("requeue: %w", err) // vẫn là pending nên lượt sau sẽ thử lại
+		}
+	}
+	return nil
+}
+
+func (p *Processor) notifyFailed(ctx context.Context, id string) {
+	p.Notifier.Notify(ctx, id, "Chưa chữa được bài", "Mở app để xem lý do và gửi lại.")
 }
 
 func (p *Processor) Handle(ctx context.Context, j queue.Job) error {
@@ -83,7 +112,9 @@ func (p *Processor) correct(ctx context.Context, submissionID string) error {
 		// Dùng context riêng: vẫn ghi được trạng thái failed kể cả khi ctx đã hết hạn.
 		markCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		return errors.Join(err, p.DB.MarkFailed(markCtx, sub.ID, err.Error()))
+		err = errors.Join(err, p.DB.MarkFailed(markCtx, sub.ID, err.Error()))
+		p.notifyFailed(context.Background(), sub.ID)
+		return err
 	}
 
 	if err := p.DB.SaveResult(ctx, sub.ID, p.AI.Name(), result, usage); err != nil {
@@ -93,6 +124,12 @@ func (p *Processor) correct(ctx context.Context, submissionID string) error {
 		"provider", p.AI.Name(), "model", usage.Model,
 		"input_tokens", usage.InputTokens, "output_tokens", usage.OutputTokens,
 		"mistakes", len(result.Mistakes), "duration_ms", time.Since(start).Milliseconds())
+
+	body := "Bài không có lỗi."
+	if n := len(result.Mistakes); n > 0 {
+		body = fmt.Sprintf("Bài có %d lỗi.", n)
+	}
+	p.Notifier.Notify(context.Background(), sub.ID, "Đã chữa xong", body)
 	return nil
 }
 

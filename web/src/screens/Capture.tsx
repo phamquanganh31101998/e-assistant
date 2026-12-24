@@ -1,25 +1,43 @@
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import { createSubmission, MAX_TEXT } from "../api.ts";
+import { FULL, type Rect, rotate } from "../crop.ts";
 import { toJpeg } from "../image.ts";
+import { Cropper } from "./Cropper.tsx";
+
+// source, turns, crop: đủ để vẽ lại từ ảnh gốc. blob: ảnh sẽ gửi đi.
+type Photo = { source: Blob; turns: number; crop: Rect; blob: Blob; url: string };
 
 export function Capture() {
   const camera = useRef<HTMLInputElement>(null);
   const library = useRef<HTMLInputElement>(null);
-  const [photo, setPhoto] = useState<{ blob: Blob; url: string } | null>(null);
+  const [photo, setPhoto] = useState<Photo | null>(null);
+  const [uncropped, setUncropped] = useState(""); // có giá trị: đang ở bước cắt ảnh
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url); }, [photo]);
+  useEffect(() => () => { if (uncropped) URL.revokeObjectURL(uncropped); }, [uncropped]);
 
-  async function load(source: Blob, quarterTurns = 0) {
+  async function load(source: Blob, turns = 0, crop = FULL) {
     setBusy(true);
     setError("");
     try {
-      const blob = await toJpeg(source, quarterTurns);
-      setPhoto({ blob, url: URL.createObjectURL(blob) });
+      const blob = await toJpeg(source, turns, crop);
+      setPhoto({ source, turns, crop, blob, url: URL.createObjectURL(blob) });
     } catch {
       setError("Không mở được ảnh này. Hãy chọn ảnh JPEG, PNG hoặc chụp lại.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function startCrop({ source, turns }: Photo) {
+    setBusy(true);
+    try {
+      setUncropped(URL.createObjectURL(await toJpeg(source, turns)));
+    } catch {
+      setError("Không mở được ảnh để cắt. Hãy chọn lại ảnh.");
     } finally {
       setBusy(false);
     }
@@ -44,6 +62,23 @@ export function Capture() {
     }
   }
 
+  if (photo && uncropped) {
+    return (
+      <>
+        <h1>Cắt ảnh</h1>
+        <Cropper
+          url={uncropped}
+          initial={photo.crop}
+          onCancel={() => setUncropped("")}
+          onDone={(crop) => {
+            setUncropped("");
+            void load(photo.source, photo.turns, crop);
+          }}
+        />
+      </>
+    );
+  }
+
   return (
     <div className="capture">
       <h1>Chữa bài tiếng Anh</h1>
@@ -61,7 +96,8 @@ export function Capture() {
       <div className="row">
         {photo ? (
           <>
-            <button disabled={busy} onClick={() => load(photo.blob, 1)}>Xoay ảnh</button>
+            <button disabled={busy} onClick={() => startCrop(photo)}>Cắt</button>
+            <button disabled={busy} onClick={() => load(photo.source, (photo.turns + 1) % 4, rotate(photo.crop))}>Xoay</button>
             <button disabled={busy} onClick={() => setPhoto(null)}>Bỏ ảnh</button>
           </>
         ) : (

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { ALLOWED_CONTENT_TYPES } from "./config.js";
-import { db, enqueue, getImage, putImage, redis, s3 } from "./clients.js";
+import { db, deleteImage, enqueue, getImage, putImage, redis, s3 } from "./clients.js";
 import { ListBucketsCommand } from "@aws-sdk/client-s3";
 
 const EXTENSIONS: Record<string, string> = {
@@ -13,7 +13,9 @@ const EXTENSIONS: Record<string, string> = {
 
 const MAX_TEXT = 1000; // độ dài tối đa của yêu cầu thêm và câu hỏi
 
-const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const PAGE_SIZE = 50;
+
+export const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export async function routes(app: FastifyInstance): Promise<void> {
   // Liveness: process còn sống là đủ.
@@ -61,19 +63,25 @@ export async function routes(app: FastifyInstance): Promise<void> {
     return reply.code(202).header("Location", `/submissions/${id}`).send({ id, status: "pending" });
   });
 
-  // Lịch sử: 50 bài mới nhất, chỉ trả phần tóm tắt cho nhẹ.
-  app.get("/submissions", async () => {
+  // Lịch sử, mới nhất trước, chỉ trả phần tóm tắt cho nhẹ. `before` là id bài cuối của trang trước.
+  app.get<{ Querystring: { before?: string } }>("/submissions", async (req, reply) => {
+    const { before } = req.query;
+    if (before !== undefined && !UUID.test(before)) return reply.code(400).send({ error: "Invalid id" });
     const { rows } = await db.query(
       `SELECT s.id, s.status, s.created_at,
               left(c.result->>'original_text', 140) AS excerpt,
               jsonb_array_length(c.result->'mistakes') AS mistake_count
          FROM submissions s
          LEFT JOIN corrections c ON c.submission_id = s.id
-        ORDER BY s.created_at DESC
-        LIMIT 50`,
+        WHERE $1::uuid IS NULL
+           OR (s.created_at, s.id) < (SELECT created_at, id FROM submissions WHERE id = $1)
+        ORDER BY s.created_at DESC, s.id DESC
+        LIMIT ${PAGE_SIZE + 1}`, // lấy dư một bài để biết còn trang sau không
+      [before ?? null],
     );
     return {
-      items: rows.map((r) => ({
+      hasMore: rows.length > PAGE_SIZE,
+      items: rows.slice(0, PAGE_SIZE).map((r) => ({
         id: r.id,
         status: r.status,
         createdAt: r.created_at,
@@ -124,6 +132,18 @@ export async function routes(app: FastifyInstance): Promise<void> {
         ? { provider: r.provider, model: r.model, inputTokens: r.input_tokens, outputTokens: r.output_tokens }
         : null,
     };
+  });
+
+  // Xoá ảnh trước: nếu xoá database bị lỗi thì bài vẫn còn đó để bấm xoá lại, không để sót ảnh mồ côi.
+  app.delete<{ Params: { id: string } }>("/submissions/:id", async (req, reply) => {
+    const { id } = req.params;
+    if (!UUID.test(id)) return reply.code(400).send({ error: "Invalid id" });
+    const { rows } = await db.query("SELECT image_key FROM submissions WHERE id = $1", [id]);
+    if (rows.length === 0) return reply.code(404).send({ error: "Not found" });
+    await deleteImage(rows[0].image_key);
+    await db.query("DELETE FROM submissions WHERE id = $1", [id]); // kết quả, hội thoại, luyện tập xoá theo (CASCADE)
+    req.log.info({ submissionId: id }, "submission deleted");
+    return { status: "ok" };
   });
 
   // Hội thoại hỏi tiếp về một bài. Câu hỏi chờ quá 5 phút (vd worker chết giữa chừng) coi như lỗi,
