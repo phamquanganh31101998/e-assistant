@@ -1,0 +1,5 @@
+apiVersion: v2
+name: e-assistant
+description: Web app chữa bài tiếng Anh (web, api, worker và nơi lưu dữ liệu)
+type: application
+version: 0.1.0

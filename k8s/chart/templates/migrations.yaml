@@ -1,0 +1,8 @@
+# Thư mục migrations là symlink tới db/migrations, nên compose và Kubernetes dùng chung file SQL.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: migrations
+  labels: {{- include "app.labels" (dict "root" . "name" "migrations") | nindent 4 }}
+data:
+  {{- (.Files.Glob "migrations/*.sql").AsConfig | nindent 2 }}

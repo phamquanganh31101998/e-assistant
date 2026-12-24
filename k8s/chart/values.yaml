@@ -1,0 +1,59 @@
+# Giá trị mặc định. Môi trường nào khác thì ghi đè trong k8s/values-<môi trường>.yaml.
+image:
+  registry: ghcr.io/phamquanganh31101998
+  tag: "" # bắt buộc: sha-<commit>, không dùng tag "main" vì nội dung của nó thay đổi
+  pullPolicy: IfNotPresent
+
+# Secret có sẵn trong namespace, gồm APP_PASSWORD, POSTGRES_PASSWORD, và OPENAI_API_KEY nếu dùng AI thật.
+# Chart không tạo Secret, để mật khẩu không bao giờ nằm trong git.
+secretName: e-assistant
+
+ingress:
+  host: "" # bắt buộc
+
+config:
+  logLevel: info
+  cookieSecure: true
+  aiProvider: openai
+  openaiModel: gpt-4o-mini
+  explanationLanguage: Vietnamese
+  pushSubject: https://example.com
+
+api:
+  replicas: 2
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 384Mi }
+
+web:
+  replicas: 2
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 64Mi }
+
+worker:
+  replicas: 1 # chỉ dùng khi tắt autoscaling
+  concurrency: 2
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { memory: 256Mi }
+
+# KEDA tăng giảm số worker theo số job đang chờ trong Redis. Cần cài KEDA trong cluster trước.
+# Luôn giữ ít nhất 1 worker: nó còn làm việc tìm lại những bài bị kẹt.
+autoscaling:
+  enabled: true
+  min: 1
+  max: 4
+  jobsPerWorker: 4
+
+postgres:
+  image: postgres:17-alpine
+  storage: 2Gi
+redis:
+  image: redis:7-alpine
+  storage: 1Gi
+storage:
+  image: chrislusf/seaweedfs:4.58
+  storage: 5Gi
+migrate:
+  image: migrate/migrate:v4.18.3

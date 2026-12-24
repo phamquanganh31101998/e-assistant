@@ -5,6 +5,9 @@ import { CreateBucketCommand, DeleteObjectCommand, GetObjectCommand, HeadBucketC
 import { config } from "./config.js";
 
 export const db = new pg.Pool({ connectionString: config.databaseUrl, max: 10 });
+// Postgres khởi động lại thì kết nối đang rảnh bị ngắt. Không bắt lỗi này thì cả process sập;
+// bắt lại là đủ, vì pool tự bỏ kết nối hỏng và mở kết nối mới ở truy vấn sau.
+db.on("error", (err) => console.warn(JSON.stringify({ level: 40, msg: "idle postgres connection lost", error: err.message })));
 
 export const redis = new Redis(config.redisUrl, { maxRetriesPerRequest: 3 });
 

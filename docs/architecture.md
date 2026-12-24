@@ -43,7 +43,7 @@
 
 Gọi LLM mất 5–30 giây. Nếu xử lý ngay trong request HTTP thì request dễ timeout, và lượng request API phục vụ được sẽ bị giới hạn bởi tốc độ của LLM. Khi tách qua queue:
 - API luôn phản hồi nhanh.
-- Có thể scale worker độc lập (Phase 4: autoscale theo độ dài queue bằng KEDA).
+- Có thể scale worker độc lập (Phase 4: autoscale theo độ dài queue bằng KEDA, xem [k8s/README.md](../k8s/README.md)).
 - Retry, timeout và giới hạn chi phí được xử lý tập trung ở một chỗ.
 
 ## Kết quả AI (structured output)

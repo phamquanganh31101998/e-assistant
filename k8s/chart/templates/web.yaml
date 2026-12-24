@@ -1,0 +1,50 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  labels: {{- include "app.labels" (dict "root" . "name" "web") | nindent 4 }}
+spec:
+  replicas: {{ .Values.web.replicas }}
+  selector:
+    matchLabels: {{- include "app.selector" (dict "root" . "name" "web") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "app.labels" (dict "root" . "name" "web") | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 101, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: web
+          image: {{ include "app.image" (dict "root" . "name" "web") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports: [{ name: http, containerPort: 8080 }]
+          env:
+            # nginx tự hỏi DNS nên cần tên đầy đủ, không dùng được tên ngắn "api".
+            - { name: API_URL, value: "http://api.{{ .Release.Namespace }}.svc.cluster.local:3000" }
+          readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 10, timeoutSeconds: 3 }
+          resources: {{- toYaml .Values.web.resources | nindent 12 }}
+          securityContext: {{- include "app.containerSecurity" . | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  labels: {{- include "app.labels" (dict "root" . "name" "web") | nindent 4 }}
+spec:
+  selector: {{- include "app.selector" (dict "root" . "name" "web") | nindent 4 }}
+  ports: [{ name: http, port: 80, targetPort: http }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web
+  labels: {{- include "app.labels" (dict "root" . "name" "web") | nindent 4 }}
+spec:
+  rules:
+    - host: {{ required "Thiếu ingress.host" .Values.ingress.host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: web, port: { name: http } } }

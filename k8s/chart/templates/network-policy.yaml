@@ -1,0 +1,44 @@
+# Mặc định pod nào cũng gọi được pod khác. Ở đây chỉ mở đúng các đường cần dùng: web → api → nơi lưu dữ liệu.
+{{- $app := .Release.Name }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api
+  labels: {{- include "app.labels" (dict "root" . "name" "api") | nindent 4 }}
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/instance: {{ $app }}, app.kubernetes.io/name: api } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app.kubernetes.io/instance: {{ $app }}, app.kubernetes.io/name: web } } }]
+      ports: [{ port: http }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: data
+  labels: {{- include "app.labels" (dict "root" . "name" "data") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/instance: {{ $app }} }
+    matchExpressions: [{ key: app.kubernetes.io/name, operator: In, values: [postgres, redis, storage] }]
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/instance: {{ $app }} }
+            matchExpressions: [{ key: app.kubernetes.io/name, operator: In, values: [api, worker] }]
+      ports: [{ port: main }]
+{{- if .Values.autoscaling.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: redis-from-keda
+  labels: {{- include "app.labels" (dict "root" . "name" "redis") | nindent 4 }}
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/instance: {{ $app }}, app.kubernetes.io/name: redis } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: keda } } }]
+      ports: [{ port: main }]
+{{- end }}

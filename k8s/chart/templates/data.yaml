@@ -1,0 +1,73 @@
+# Nơi lưu dữ liệu. StatefulSet giữ nguyên tên pod và ổ đĩa khi pod được tạo lại.
+# Xoá app không xoá ổ đĩa (PVC), muốn xoá dữ liệu phải xoá PVC riêng.
+{{- range $name := list "postgres" "redis" "storage" }}
+{{- $v := index $.Values $name }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "app.labels" (dict "root" $ "name" $name) | nindent 4 }}
+spec:
+  clusterIP: None # headless: tên trỏ thẳng tới pod
+  selector: {{- include "app.selector" (dict "root" $ "name" $name) | nindent 4 }}
+  ports: [{ name: main, port: {{ get (dict "postgres" 5432 "redis" 6379 "storage" 8333) $name }}, targetPort: main }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels: {{- include "app.labels" (dict "root" $ "name" $name) | nindent 4 }}
+spec:
+  serviceName: {{ $name }}
+  replicas: 1
+  selector:
+    matchLabels: {{- include "app.selector" (dict "root" $ "name" $name) | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "app.labels" (dict "root" $ "name" $name) | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      {{- if eq $name "postgres" }}
+      securityContext: { runAsNonRoot: true, runAsUser: 70, fsGroup: 70, seccompProfile: { type: RuntimeDefault } }
+      {{- else if eq $name "redis" }}
+      securityContext: { runAsNonRoot: true, runAsUser: 999, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
+      {{- else }}
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
+      {{- end }}
+      containers:
+        - name: {{ $name }}
+          image: {{ $v.image }}
+          {{- if eq $name "postgres" }}
+          ports: [{ name: main, containerPort: 5432 }]
+          env:
+            - { name: POSTGRES_USER, value: app }
+            - { name: POSTGRES_DB, value: eassistant }
+            - { name: PGDATA, value: /data/pgdata }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ $.Values.secretName }}, key: POSTGRES_PASSWORD } }
+          readinessProbe: { exec: { command: [pg_isready, -U, app, -d, eassistant] }, periodSeconds: 5, timeoutSeconds: 3 }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { memory: 512Mi } }
+          {{- else if eq $name "redis" }}
+          args: [redis-server, --appendonly, "yes", --dir, /data]
+          ports: [{ name: main, containerPort: 6379 }]
+          readinessProbe: { exec: { command: [redis-cli, ping] }, periodSeconds: 5, timeoutSeconds: 3 }
+          resources: { requests: { cpu: 10m, memory: 16Mi }, limits: { memory: 128Mi } }
+          {{- else }}
+          # Chưa cấu hình xác thực, nên chỉ api và worker được phép kết nối (xem network-policy.yaml).
+          command: [weed]
+          args: [server, -dir=/data, -s3, -s3.port=8333, -ip=127.0.0.1, -ip.bind=0.0.0.0, -volume.max=5]
+          ports: [{ name: main, containerPort: 8333 }]
+          readinessProbe: { httpGet: { path: /status, port: main }, periodSeconds: 5, timeoutSeconds: 3 }
+          resources: { requests: { cpu: 20m, memory: 128Mi }, limits: { memory: 512Mi } }
+          {{- end }}
+          securityContext: {{- include "app.containerSecurity" $ | nindent 12 }}
+          volumeMounts: [{ name: data, mountPath: /data }]
+  volumeClaimTemplates:
+    - apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: {{ $v.storage }} } }
+{{- end }}
