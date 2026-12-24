@@ -17,6 +17,7 @@ type Job struct {
 	SubmissionID string `json:"submissionId"`
 	MessageID    string `json:"messageId"` // rỗng: job chữa bài; có giá trị: job trả lời câu hỏi
 	EnqueuedAt   string `json:"enqueuedAt"`
+	Traceparent  string `json:"traceparent,omitempty"` // để ghi tiếp vào trace của API
 }
 
 type Queue struct {

@@ -60,6 +60,13 @@ Model bị buộc trả JSON đúng schema ([worker/internal/ai/ai.go](../worker
 
 Phần giải thích viết bằng ngôn ngữ đặt trong `EXPLANATION_LANGUAGE` (mặc định tiếng Việt).
 
+## Giám sát
+
+- Metrics: api mở cổng riêng 9464, worker dùng chung cổng health 8081. Nginx không chuyển tới hai cổng này, nên bên ngoài không đọc được.
+- Trace: api gửi mã trace (`traceparent`) kèm trong job, worker ghi tiếp vào cùng trace đó. Trace không chứa bài làm, câu hỏi hay câu trả lời.
+- Tiền AI là ước tính theo bảng giá trong [cost.go](../worker/internal/telemetry/cost.go). Đổi sang model chưa có trong bảng thì worker ghi cảnh báo vào log và không tính tiền.
+- Không đặt `OTEL_EXPORTER_OTLP_ENDPOINT` thì trace tắt hẳn (như trong Kubernetes hiện nay).
+
 ## Graceful shutdown
 
 - **API:** khi nhận SIGTERM thì `app.close()` (không nhận request mới, chờ request đang chạy) rồi đóng kết nối DB và Redis.
@@ -71,6 +78,7 @@ Phần giải thích viết bằng ngôn ngữ đặt trong `EXPLANATION_LANGUAG
 |---|---|
 | Câu hỏi thêm bị kẹt khi worker crash thì báo lỗi sau 5 phút, phải tự hỏi lại | Đẩy lại tự động như job chữa bài |
 | Local chạy HTTP nên mật khẩu và cookie đi qua Wi-Fi không mã hoá | HTTPS ở Phase 3, kèm `COOKIE_SECURE=true` |
-| Chưa có metrics và tracing | Phase 5: Prometheus, OpenTelemetry |
+| Cảnh báo chỉ hiện trong Grafana, chưa gửi tới điện thoại | Gửi qua Alertmanager khi có server chạy 24/7 |
+| Giám sát mới có ở docker compose, chưa có trong Kubernetes | Thêm khi có cluster chạy thật |
 | Storage local không xác thực | Bật S3 identity trên SeaweedFS, hoặc dùng R2/S3 khi deploy |
 | Phần truy vấn database chỉ được kiểm tra qua e2e, chưa có integration test riêng | Test với Postgres thật trong CI |

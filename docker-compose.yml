@@ -8,6 +8,8 @@ x-common-env: &common-env
   S3_BUCKET: ${S3_BUCKET:-submissions}
   S3_REGION: us-east-1
   LOG_LEVEL: ${LOG_LEVEL:-info}
+  # Nơi nhận trace. Chưa chạy `make monitor` thì không có tempo, api và worker tự bỏ qua.
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
 
 services:
   postgres:
@@ -116,7 +118,74 @@ services:
       api:
         condition: service_healthy
 
+  # --- Giám sát: chỉ chạy khi gọi `make monitor` (profile), cấu hình nằm trong monitoring/ ---
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    profiles: [monitoring]
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=15d"]
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheusdata:/prometheus
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+
+  loki:
+    image: grafana/loki:3.7.11
+    profiles: [monitoring]
+    command: ["-config.file=/etc/loki/config.yml"]
+    volumes:
+      - ./monitoring/loki.yml:/etc/loki/config.yml:ro
+      - lokidata:/loki
+
+  tempo:
+    image: grafana/tempo:3.1.2
+    profiles: [monitoring]
+    command: ["-config.file=/etc/tempo.yml"]
+    volumes:
+      - ./monitoring/tempo.yml:/etc/tempo.yml:ro
+      - tempodata:/var/tempo
+
+  # Đọc được Docker socket là có toàn quyền với Docker trên máy, nên chỉ dùng ở local.
+  alloy:
+    image: grafana/alloy:v1.23.0
+    profiles: [monitoring]
+    command: ["run", "--disable-reporting", "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy"]
+    environment:
+      PROJECT: ${COMPOSE_PROJECT_NAME}
+    volumes:
+      - ./monitoring/alloy.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloydata:/var/lib/alloy/data
+
+  # Không cần đăng nhập, nên chỉ mở cho chính máy này.
+  grafana:
+    image: grafana/grafana:13.4.1
+    profiles: [monitoring]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/e-assistant.json
+    volumes:
+      - ./monitoring/grafana:/etc/grafana/provisioning:ro
+      - grafanadata:/var/lib/grafana
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
 volumes:
   pgdata:
   redisdata:
   storagedata:
+  prometheusdata:
+  lokidata:
+  tempodata:
+  alloydata:
+  grafanadata:

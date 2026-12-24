@@ -26,6 +26,7 @@ jobs:
       worker: ${{ steps.diff.outputs.worker }}
       stack: ${{ steps.diff.outputs.stack }}
       k8s: ${{ steps.diff.outputs.k8s }}
+      monitoring: ${{ steps.diff.outputs.monitoring }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,6 +46,7 @@ jobs:
             changed worker 'worker/'
             changed stack 'api/|web/|worker/|db/|scripts/|samples/|docker-compose\.yml|\.env\.example'
             changed k8s 'k8s/|db/|docker-compose\.yml'
+            changed monitoring 'monitoring/|docker-compose\.yml'
           } | tee -a "$GITHUB_OUTPUT"
 
   node:
@@ -109,6 +111,19 @@ jobs:
           persist-credentials: false
       - run: shellcheck k8s/*.sh
       - run: ./k8s/check.sh
+
+  monitoring:
+    name: Kiểm tra giám sát và cảnh báo
+    needs: changes
+    if: needs.changes.outputs.monitoring == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: shellcheck monitoring/*.sh
+      - run: ./monitoring/check.sh
 
   # Build image, chạy cả stack với AI mock (không cần API key), rồi quét lỗ hổng trên chính các image đó.
   stack:
@@ -175,7 +190,7 @@ jobs:
   # Check duy nhất cần bắt buộc trong branch protection: job bị bỏ qua vì không có thay đổi vẫn tính là đạt.
   passed:
     name: CI passed
-    needs: [changes, node, worker, k8s, stack]
+    needs: [changes, node, worker, k8s, monitoring, stack]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
