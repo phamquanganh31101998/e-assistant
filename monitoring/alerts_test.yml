@@ -1,0 +1,88 @@
+# Unit test cho cảnh báo: giả lập số đo rồi kiểm tra cảnh báo nào bật. Chạy bằng ./monitoring/check.sh
+rule_files: [alerts.yml]
+evaluation_interval: 1m
+
+tests:
+  - name: Mọi thứ bình thường thì im lặng
+    interval: 1m
+    input_series:
+      - { series: 'up{job="api"}', values: "1x30" }
+      - { series: 'up{job="worker"}', values: "1x30" }
+      - { series: "queue_jobs_waiting", values: "1x30" }
+      - { series: 'job_duration_seconds_count{kind="correct",outcome="ok"}', values: "0+1x30" }
+      - { series: 'ai_request_duration_seconds_count{operation="correct",outcome="ok"}', values: "0+1x30" }
+      - { series: 'ai_request_duration_seconds_count{operation="correct",outcome="failed"}', values: "0x20 1x10" }
+      - { series: 'http_request_duration_seconds_count{status="200"}', values: "0+9x30" }
+      - { series: 'ai_cost_usd_total{model="gpt-6-luna"}', values: "0+0.0005x30" }
+    alert_rule_test:
+      - { eval_time: 30m, alertname: ApiDown }
+      - { eval_time: 30m, alertname: WorkerDown }
+      - { eval_time: 30m, alertname: QueueStuck }
+      - { eval_time: 25m, alertname: AiFailing }
+      - { eval_time: 30m, alertname: ApiErrors }
+      - { eval_time: 30m, alertname: AiCostHigh }
+
+  - name: Worker chết, bài nằm chờ
+    interval: 1m
+    input_series:
+      - { series: 'up{job="api"}', values: "1x20" }
+      - { series: "queue_jobs_waiting", values: "2x20" }
+    alert_rule_test:
+      - { eval_time: 0m, alertname: WorkerDown } # chưa đủ 1 phút
+      - eval_time: 5m
+        alertname: WorkerDown
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: Không còn worker nào chạy, bài gửi lên sẽ nằm chờ
+              action: "make ps, rồi make logs s=worker"
+      - eval_time: 10m
+        alertname: QueueStuck
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: Có bài đang chờ nhưng 5 phút qua không bài nào được xử lý
+              action: "make logs s=worker; đếm hàng đợi bằng make queue-len"
+
+  - name: API vẫn còn tên nhưng không trả lời
+    interval: 1m
+    input_series:
+      - { series: 'up{job="api"}', values: "1x5 0x10" }
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ApiDown
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: API không trả lời
+              action: "make ps, rồi make logs s=api"
+
+  - name: AI lỗi liên tục, API lỗi 5xx, tốn nhiều tiền
+    interval: 1m
+    input_series:
+      - { series: 'ai_request_duration_seconds_count{operation="correct",outcome="ok"}', values: "0+1x20" }
+      - { series: 'ai_request_duration_seconds_count{operation="correct",outcome="failed"}', values: "0+1x20" }
+      - { series: 'http_request_duration_seconds_count{status="500"}', values: "0+2x20" }
+      - { series: 'ai_cost_usd_total{model="gpt-6-luna"}', values: "0+0.1x20" }
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AiFailing
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: Hơn 20% lượt gọi AI bị lỗi
+              action: "make logs s=worker. 401: sai key, 429: hết tiền hoặc gọi quá nhanh, 5xx: OpenAI đang lỗi"
+      - eval_time: 15m
+        alertname: ApiErrors
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: API trả nhiều lỗi 5xx
+              action: "Mở Grafana, xem log lỗi của api rồi bấm vào trace_id"
+      - eval_time: 15m
+        alertname: AiCostHigh
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: 24 giờ qua tốn hơn 0,5 USD tiền AI
+              action: Xem biểu đồ chi phí trong Grafana, đối chiếu với trang Usage của OpenAI

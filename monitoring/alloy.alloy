@@ -1,0 +1,33 @@
+// Alloy đọc log các container của project này qua Docker rồi gửi sang Loki. Container của project khác thì bỏ qua.
+discovery.docker "app" {
+  host             = "unix:///var/run/docker.sock"
+  refresh_interval = "10s"
+  filter {
+    name   = "label"
+    values = ["com.docker.compose.project=" + sys.env("PROJECT")]
+  }
+}
+
+discovery.relabel "app" {
+  targets = discovery.docker.app.targets
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+  // Không gom log của chính bộ giám sát.
+  rule {
+    source_labels = ["service"]
+    regex         = "prometheus|loki|tempo|alloy|grafana"
+    action        = "drop"
+  }
+}
+
+loki.source.docker "app" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.app.output
+  forward_to = [loki.write.default.receiver]
+}
+
+loki.write "default" {
+  endpoint { url = "http://loki:3100/loki/api/v1/push" }
+}

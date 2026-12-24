@@ -12,6 +12,7 @@ import (
 	"github.com/phamquanganh31101998/e-assistant/worker/internal/ai"
 	"github.com/phamquanganh31101998/e-assistant/worker/internal/queue"
 	"github.com/phamquanganh31101998/e-assistant/worker/internal/store"
+	"github.com/phamquanganh31101998/e-assistant/worker/internal/telemetry"
 )
 
 type Processor struct {
@@ -52,14 +53,25 @@ func (p *Processor) notifyFailed(ctx context.Context, id string) {
 }
 
 func (p *Processor) Handle(ctx context.Context, j queue.Job) error {
-	if j.MessageID != "" {
-		return p.answer(ctx, j.MessageID)
+	return telemetry.Job(ctx, j, func(ctx context.Context) error {
+		if j.MessageID != "" {
+			return p.answer(ctx, j.MessageID)
+		}
+		return p.correct(ctx, j.SubmissionID)
+	})
+}
+
+// logger gắn mã trace vào log, để từ một dòng log mở được trace và ngược lại.
+func (p *Processor) logger(ctx context.Context, key, id string) *slog.Logger {
+	log := p.Log.With(key, id)
+	if trace := telemetry.TraceID(ctx); trace != "" {
+		log = log.With("trace_id", trace)
 	}
-	return p.correct(ctx, j.SubmissionID)
+	return log
 }
 
 func (p *Processor) answer(ctx context.Context, messageID string) error {
-	log := p.Log.With("message_id", messageID)
+	log := p.logger(ctx, "message_id", messageID)
 	start := time.Now()
 
 	conv, ok, err := p.DB.ClaimMessage(ctx, messageID)
@@ -94,7 +106,7 @@ func (p *Processor) answer(ctx context.Context, messageID string) error {
 }
 
 func (p *Processor) correct(ctx context.Context, submissionID string) error {
-	log := p.Log.With("submission_id", submissionID)
+	log := p.logger(ctx, "submission_id", submissionID)
 
 	sub, ok, err := p.DB.Claim(ctx, submissionID)
 	if err != nil {
@@ -117,7 +129,9 @@ func (p *Processor) correct(ctx context.Context, submissionID string) error {
 		return err
 	}
 
-	if err := p.DB.SaveResult(ctx, sub.ID, p.AI.Name(), result, usage); err != nil {
+	if err := telemetry.Step(ctx, "save result", func(ctx context.Context) error {
+		return p.DB.SaveResult(ctx, sub.ID, p.AI.Name(), result, usage)
+	}); err != nil {
 		return fmt.Errorf("save result: %w", err)
 	}
 	log.Info("submission done",
@@ -134,14 +148,18 @@ func (p *Processor) correct(ctx context.Context, submissionID string) error {
 }
 
 func (p *Processor) process(ctx context.Context, sub store.Submission) (ai.Result, ai.Usage, error) {
-	image, err := p.Objects.Get(ctx, sub.ImageKey)
+	var image []byte
+	err := telemetry.Step(ctx, "storage get", func(ctx context.Context) (err error) {
+		image, err = p.Objects.Get(ctx, sub.ImageKey)
+		return err
+	})
 	if err != nil {
 		return ai.Result{}, ai.Usage{}, fmt.Errorf("get image: %w", err)
 	}
 
 	var result ai.Result
 	var usage ai.Usage
-	err = p.retry(ctx, p.Log.With("submission_id", sub.ID), func() (err error) {
+	err = p.retry(ctx, p.logger(ctx, "submission_id", sub.ID), func() (err error) {
 		result, usage, err = p.AI.Correct(ctx, image, sub.ContentType, sub.Note)
 		return err
 	})

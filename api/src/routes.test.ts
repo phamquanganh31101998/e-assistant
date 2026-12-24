@@ -15,6 +15,11 @@ const { db, redis, s3 } = await import("./clients.js");
 redis.on("error", () => {}); // không có Redis thật, bỏ qua lỗi kết nối
 redis.disconnect();
 const { buildApp } = await import("./app.js");
+const { registry } = await import("./metrics.js");
+const { startTracing } = await import("./telemetry.js");
+const { InMemorySpanExporter, SimpleSpanProcessor } = await import("@opentelemetry/sdk-trace");
+const spans = new InMemorySpanExporter();
+startTracing(new SimpleSpanProcessor({ exporter: spans }));
 const { createSession } = await import("./auth.js");
 const headers = { cookie: `session=${createSession()}` };
 const app = await buildApp();
@@ -30,6 +35,7 @@ beforeEach(() => {
   calls.query = [];
   calls.queue = [];
   calls.s3 = 0;
+  spans.reset();
   mock.method(db, "query", async (sql: string, params: unknown[] = []) => {
     calls.query.push({ sql, params });
     return { rows: rows(sql) };
@@ -169,4 +175,49 @@ test("readyz: 503 khi database lỗi, healthz vẫn 200", async () => {
   });
   assert.equal((await app.inject("/readyz")).statusCode, 503);
   assert.equal((await app.inject("/healthz")).statusCode, 200);
+});
+
+test("trace: các bước nằm trong request, và job mang theo mã trace cho worker", async () => {
+  await upload("image/png");
+  const done = spans.getFinishedSpans();
+  const request = done.find((s) => s.name === "POST /submissions");
+  assert.ok(request);
+  assert.equal(request.attributes["http.response.status_code"], 202);
+
+  const { traceId, spanId } = request.spanContext();
+  for (const name of ["storage put", "queue push"]) {
+    const step = done.find((s) => s.name === name);
+    assert.equal(step?.parentSpanContext?.spanId, spanId, name);
+  }
+  assert.ok(JSON.parse(calls.queue[0]).traceparent.includes(traceId));
+
+  spans.reset();
+  await app.inject("/healthz");
+  assert.equal(spans.getFinishedSpans().length, 0, "kiểm tra sức khoẻ thì không ghi trace");
+});
+
+test("trace: body JSON vẫn giữ được trace", async () => {
+  rows = (sql) => (sql.startsWith("SELECT status") ? [{ status: "done" }] : sql.startsWith("INSERT") ? [{ id: "m1" }] : []);
+  await ask("Tại sao?");
+  const request = spans.getFinishedSpans().find((s) => s.name === "POST /submissions/:id/messages");
+  assert.ok(request);
+  assert.ok(JSON.parse(calls.queue[0]).traceparent.includes(request.spanContext().traceId));
+});
+
+test("metrics: gộp theo mẫu route, không lộ qua cổng chính, Redis hỏng vẫn đọc được", async () => {
+  await app.inject({ url: `/submissions/${ID}`, headers });
+  mock.method(redis, "llen", async () => 7);
+  let text = await registry.metrics();
+  assert.match(text, /http_request_duration_seconds_count\{method="GET",route="\/submissions\/:id",status="404"\}/);
+  assert.ok(!text.includes(ID));
+  assert.match(text, /^queue_jobs_waiting 7$/m);
+
+  mock.method(redis, "llen", async () => {
+    throw new Error("redis down");
+  });
+  text = await registry.metrics();
+  assert.doesNotMatch(text, /^queue_jobs_waiting \d/m);
+  assert.match(text, /^process_cpu/m);
+
+  assert.equal((await app.inject({ url: "/metrics", headers })).statusCode, 404);
 });

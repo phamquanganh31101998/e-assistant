@@ -1,0 +1,54 @@
+# Cảnh báo khi có việc cần làm. Mỗi luật có test trong alerts_test.yml.
+groups:
+  - name: e-assistant
+    rules:
+      # Container tắt thì mất luôn khỏi DNS, nên phải bắt cả trường hợp "không còn số đo nào".
+      - alert: ApiDown
+        expr: absent(up{job="api"} == 1)
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: API không trả lời
+          action: "make ps, rồi make logs s=api"
+
+      - alert: WorkerDown
+        expr: absent(up{job="worker"} == 1)
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: Không còn worker nào chạy, bài gửi lên sẽ nằm chờ
+          action: "make ps, rồi make logs s=worker"
+
+      - alert: QueueStuck
+        expr: max(queue_jobs_waiting) > 0 and on() (sum(increase(job_duration_seconds_count[5m])) or vector(0)) == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: Có bài đang chờ nhưng 5 phút qua không bài nào được xử lý
+          action: "make logs s=worker; đếm hàng đợi bằng make queue-len"
+
+      # Đòi ít nhất 3 lượt lỗi, vì app ít người dùng: một lượt lỗi lẻ đã là 100%.
+      - alert: AiFailing
+        expr: |
+          sum(increase(ai_request_duration_seconds_count{outcome="failed"}[10m])) > 2.5
+          and
+          sum(increase(ai_request_duration_seconds_count{outcome="failed"}[10m]))
+            / sum(increase(ai_request_duration_seconds_count[10m])) > 0.2
+        labels: { severity: critical }
+        annotations:
+          summary: Hơn 20% lượt gọi AI bị lỗi
+          action: "make logs s=worker. 401: sai key, 429: hết tiền hoặc gọi quá nhanh, 5xx: OpenAI đang lỗi"
+
+      - alert: ApiErrors
+        expr: sum(increase(http_request_duration_seconds_count{status=~"5.."}[5m])) > 4.5
+        labels: { severity: warning }
+        annotations:
+          summary: API trả nhiều lỗi 5xx
+          action: "Mở Grafana, xem log lỗi của api rồi bấm vào trace_id"
+
+      - alert: AiCostHigh
+        expr: sum(increase(ai_cost_usd_total[24h])) > 0.5
+        labels: { severity: warning }
+        annotations:
+          summary: 24 giờ qua tốn hơn 0,5 USD tiền AI
+          action: Xem biểu đồ chi phí trong Grafana, đối chiếu với trang Usage của OpenAI

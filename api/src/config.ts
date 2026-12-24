@@ -13,6 +13,7 @@ function password(name: string): string {
 
 export const config = {
   port: Number(process.env.PORT ?? 3000),
+  metricsPort: Number(process.env.METRICS_PORT ?? 9464),
   logLevel: process.env.LOG_LEVEL ?? "info",
   appPassword: password("APP_PASSWORD"),
   cookieSecure: process.env.COOKIE_SECURE === "true", // bật khi chạy sau HTTPS

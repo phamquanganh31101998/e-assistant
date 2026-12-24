@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 COMPOSE := docker compose
 
-.PHONY: k8s-up k8s-gitops k8s-argocd k8s-stop k8s-clean help env up down restart logs ps phone password check e2e eval psql redis-cli queue-len migrate-down clean sizes
+.PHONY: monitor monitor-stop k8s-up k8s-gitops k8s-argocd k8s-stop k8s-clean help env up down restart logs ps phone password check e2e eval psql redis-cli queue-len migrate-down clean sizes
 
 help: ## Liệt kê các lệnh
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -15,7 +15,7 @@ up: env ## Build và chạy toàn bộ stack
 	$(COMPOSE) up -d --build --wait
 
 down: ## Dừng stack (giữ dữ liệu)
-	$(COMPOSE) down
+	$(COMPOSE) --profile monitoring down
 
 restart: env ## Build lại và khởi động lại api + worker + web
 	$(COMPOSE) up -d --build --wait api worker web
@@ -58,6 +58,13 @@ migrate-down: ## Rollback 1 migration
 sizes: ## So sánh kích thước các image
 	@docker images --format 'table {{.Repository}}:{{.Tag}}\t{{.Size}}' | grep -E 'REPOSITORY|e-assistant'
 
+monitor: up ## Chạy app kèm giám sát: biểu đồ, log, trace, cảnh báo (Grafana)
+	$(COMPOSE) --profile monitoring up -d --wait
+	@echo "Mở http://localhost:$$($(COMPOSE) port grafana 3000 | cut -d: -f2)"
+
+monitor-stop: ## Tắt phần giám sát, app vẫn chạy, số liệu cũ vẫn giữ
+	$(COMPOSE) stop prometheus loki tempo alloy grafana
+
 k8s-up: env ## Chạy code hiện tại trên Kubernetes local (cần k3d, helm, kubectl)
 	@./k8s/cluster.sh up
 
@@ -74,4 +81,4 @@ k8s-clean: ## XOÁ cluster và toàn bộ dữ liệu trong đó
 	@./k8s/cluster.sh clean
 
 clean: ## Dừng stack và XOÁ toàn bộ dữ liệu (volumes)
-	$(COMPOSE) down -v --remove-orphans
+	$(COMPOSE) --profile monitoring down -v --remove-orphans

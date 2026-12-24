@@ -19,6 +19,7 @@ import (
 	"github.com/phamquanganh31101998/e-assistant/worker/internal/push"
 	"github.com/phamquanganh31101998/e-assistant/worker/internal/queue"
 	"github.com/phamquanganh31101998/e-assistant/worker/internal/store"
+	"github.com/phamquanganh31101998/e-assistant/worker/internal/telemetry"
 )
 
 func main() {
@@ -44,6 +45,12 @@ func run() error {
 	// ctx bị huỷ khi nhận SIGTERM/SIGINT (docker stop, Ctrl+C, Kubernetes xoá pod).
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
+
+	// Nơi nhận trace không chạy (chưa bật giám sát) là chuyện bình thường, nên chỉ ghi ở mức debug.
+	stopTracing, err := telemetry.StartTracing(ctx, func(err error) { log.Debug("tracing", "error", err) })
+	if err != nil {
+		return fmt.Errorf("tracing: %w", err)
+	}
 
 	db, err := store.NewDB(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -77,7 +84,7 @@ func run() error {
 		return fmt.Errorf("push keys: %w", err)
 	}
 
-	proc := &job.Processor{DB: db, Objects: objects, AI: corrector, Notifier: notifier, MaxAttempts: cfg.MaxAttempts, Log: log}
+	proc := &job.Processor{DB: db, Objects: objects, AI: telemetry.Observe(corrector, log), Notifier: notifier, MaxAttempts: cfg.MaxAttempts, Log: log}
 
 	health := startHealthServer(cfg.HealthAddr, log)
 	log.Info("worker started", "concurrency", cfg.Concurrency, "provider", corrector.Name(), "queue", cfg.QueueName)
@@ -104,6 +111,7 @@ func run() error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = health.Shutdown(shutdownCtx)
+	_ = stopTracing(shutdownCtx)
 	log.Info("worker stopped cleanly")
 	return nil
 }
@@ -152,6 +160,7 @@ func recoverLoop(ctx context.Context, q *queue.Queue, proc *job.Processor, limit
 
 func startHealthServer(addr string, log *slog.Logger) *http.Server {
 	mux := http.NewServeMux()
+	mux.Handle("GET /metrics", telemetry.MetricsHandler())
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"status":"ok"}`))

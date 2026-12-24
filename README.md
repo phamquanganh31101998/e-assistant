@@ -32,6 +32,7 @@ Chi tiết thêm ở [docs/architecture.md](docs/architecture.md).
 | `web/` | Web app (React, Vite), nginx phục vụ file tĩnh và chuyển `/api` sang API |
 | `db/migrations/` | SQL migrations (golang-migrate) |
 | `k8s/` | Chạy trên Kubernetes: Helm chart, KEDA, Argo CD. Xem [k8s/README.md](k8s/README.md) |
+| `monitoring/` | Giám sát: Prometheus, Grafana, Loki, Tempo. Xem [monitoring/README.md](monitoring/README.md) |
 | `scripts/` | Script tiện ích, test end-to-end |
 | `samples/` | Ảnh mẫu để test |
 | `docs/` | Tài liệu kiến trúc và ghi chú |
@@ -73,6 +74,15 @@ Trên iPhone, thông báo chỉ có khi mở app từ Màn hình chính (iOS 16.
 cd web && npm install && npm run dev   # tự tải lại khi sửa code, cần `make up` chạy sẵn
 npm test                               # test đánh dấu lỗi, luyện tập, cắt ảnh
 ```
+
+### Xem app đang chạy thế nào
+
+```bash
+make monitor        # chạy app kèm giám sát, rồi mở http://localhost:3001
+make monitor-stop   # tắt phần giám sát, app vẫn chạy
+```
+
+Có biểu đồ, log, trace, cảnh báo và ước tính tiền AI. Hướng dẫn ở [monitoring/README.md](monitoring/README.md).
 
 ### Dùng AI thật
 
