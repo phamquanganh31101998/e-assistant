@@ -1,0 +1,7 @@
+# Môi trường dev do Argo CD quản lý, luôn theo nhánh main. Xem argocd/dev.yaml.
+ingress: { host: dev.localhost }
+config:
+  cookieSecure: false # local chạy HTTP
+  aiProvider: mock
+api: { replicas: 1 }
+web: { replicas: 1 }

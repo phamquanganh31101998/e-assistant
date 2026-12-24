@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 COMPOSE := docker compose
 
-.PHONY: help env up down restart logs ps phone password check e2e eval psql redis-cli queue-len migrate-down clean sizes
+.PHONY: k8s-up k8s-gitops k8s-argocd k8s-stop k8s-clean help env up down restart logs ps phone password check e2e eval psql redis-cli queue-len migrate-down clean sizes
 
 help: ## Liệt kê các lệnh
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -57,6 +57,21 @@ migrate-down: ## Rollback 1 migration
 
 sizes: ## So sánh kích thước các image
 	@docker images --format 'table {{.Repository}}:{{.Tag}}\t{{.Size}}' | grep -E 'REPOSITORY|e-assistant'
+
+k8s-up: env ## Chạy code hiện tại trên Kubernetes local (cần k3d, helm, kubectl)
+	@./k8s/cluster.sh up
+
+k8s-gitops: env ## Cài Argo CD, tự chạy bản mới nhất của nhánh main
+	@./k8s/cluster.sh gitops
+
+k8s-argocd: ## Mở giao diện Argo CD (Ctrl+C để dừng)
+	@./k8s/cluster.sh argocd
+
+k8s-stop: ## Dừng cluster, giữ dữ liệu (chạy lại bằng make k8s-up)
+	@./k8s/cluster.sh stop
+
+k8s-clean: ## XOÁ cluster và toàn bộ dữ liệu trong đó
+	@./k8s/cluster.sh clean
 
 clean: ## Dừng stack và XOÁ toàn bộ dữ liệu (volumes)
 	$(COMPOSE) down -v --remove-orphans

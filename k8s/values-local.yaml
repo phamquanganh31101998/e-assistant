@@ -1,0 +1,10 @@
+# Chạy code đang sửa trên máy: `make k8s-up`. Image được build tại chỗ rồi nạp vào cluster.
+image:
+  registry: local
+  pullPolicy: Never
+ingress: { host: local.localhost }
+config:
+  cookieSecure: false # local chạy HTTP
+  aiProvider: mock
+api: { replicas: 1 }
+web: { replicas: 1 }

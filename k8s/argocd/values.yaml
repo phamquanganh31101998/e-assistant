@@ -1,0 +1,6 @@
+# Cấu hình khi cài Argo CD: bỏ các phần không dùng cho đỡ tốn RAM.
+dex: { enabled: false }
+notifications: { enabled: false }
+applicationSet: { replicas: 0 }
+configs:
+  cm: { timeout.reconciliation: 60s } # hỏi GitHub mỗi phút xem có commit mới không

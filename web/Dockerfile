@@ -14,7 +14,8 @@ FROM nginxinc/nginx-unprivileged:mainline-alpine-slim AS runtime
 USER root
 RUN apk upgrade --no-cache
 USER nginx
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+ENV API_URL=http://api:3000 NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
+COPY nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \

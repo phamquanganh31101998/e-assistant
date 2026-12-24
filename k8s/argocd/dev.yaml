@@ -1,0 +1,27 @@
+# Argo CD theo dõi nhánh main: mỗi lần merge, cluster tự đổi theo chart và image của đúng commit đó.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: e-assistant-dev
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/phamquanganh31101998/e-assistant.git
+    targetRevision: main
+    path: k8s/chart
+    helm:
+      releaseName: e-assistant
+      valueFiles: [../values-dev.yaml]
+      parameters:
+        # CI push image với tag sha-<commit> cho mọi commit trên main, nên không cần commit thêm để đổi tag.
+        - { name: image.tag, value: sha-$ARGOCD_APP_REVISION, forceString: true }
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: e-assistant-dev
+  syncPolicy:
+    automated:
+      prune: true # xoá khỏi git thì xoá khỏi cluster
+      selfHeal: true # sửa tay trong cluster thì bị đưa về đúng như git
+    syncOptions: [ServerSideApply=true]
+    retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }

@@ -31,6 +31,7 @@ Chi tiết thêm ở [docs/architecture.md](docs/architecture.md).
 | `worker/` | Worker xử lý job (Go) |
 | `web/` | Web app (React, Vite), nginx phục vụ file tĩnh và chuyển `/api` sang API |
 | `db/migrations/` | SQL migrations (golang-migrate) |
+| `k8s/` | Chạy trên Kubernetes: Helm chart, KEDA, Argo CD. Xem [k8s/README.md](k8s/README.md) |
 | `scripts/` | Script tiện ích, test end-to-end |
 | `samples/` | Ảnh mẫu để test |
 | `docs/` | Tài liệu kiến trúc và ghi chú |

@@ -156,6 +156,11 @@ test("hỏi tiếp: các trường hợp bị từ chối", async () => {
   assert.equal(calls.queue.length, 0);
 });
 
+test("Postgres ngắt kết nối đang rảnh thì API không sập", () => {
+  mock.method(console, "warn", () => {});
+  assert.doesNotThrow(() => db.emit("error", new Error("terminating connection"), undefined as never));
+});
+
 test("readyz: 503 khi database lỗi, healthz vẫn 200", async () => {
   mock.method(redis, "ping", async () => "PONG");
   assert.equal((await app.inject("/readyz")).statusCode, 200);
