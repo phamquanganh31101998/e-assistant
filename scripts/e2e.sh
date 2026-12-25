@@ -51,6 +51,15 @@ full() {
   echo "→ Luyện tập: bỏ hẳn câu không phải bài tập"
   request DELETE "/practice/$ID/0" 200 >/dev/null
   request DELETE "/practice/$ID/99" 404 >/dev/null
+  contains "$(request GET /practice/skipped 200)" "${item}0" yes
+  contains "$(request GET /stats 200)" '"type":"grammar"' yes
+
+  echo "→ Luyện tập: hoàn tác thì câu trở lại, lọc theo loại lỗi"
+  request POST "/practice/$ID/0/restore" 200 >/dev/null
+  request POST "/practice/$ID/0/restore" 404 >/dev/null
+  contains "$(request GET /practice/skipped 200)" "$item" no
+  contains "$(request GET "/practice?type=grammar" 200)" "${item}0" yes
+  contains "$(request GET "/practice?type=spelling" 200)" "$item" no
 
   echo "→ Khoá thông báo đẩy đã được tạo"
   contains "$(request GET /push/key 200)" '"key":"B' yes

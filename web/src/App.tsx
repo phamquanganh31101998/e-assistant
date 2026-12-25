@@ -6,6 +6,8 @@ import { History } from "./screens/History.tsx";
 import { Login } from "./screens/Login.tsx";
 import { Practice } from "./screens/Practice.tsx";
 import { Result } from "./screens/Result.tsx";
+import { Skipped } from "./screens/Skipped.tsx";
+import { Stats } from "./screens/Stats.tsx";
 
 function useHash(): string {
   const [hash, setHash] = useState(location.hash);
@@ -54,7 +56,9 @@ export function App() {
   const savedCopy = useSavedCopy();
   const id = hash.match(/^#\/bai\/([0-9a-f-]{36})$/i)?.[1];
   const onHistory = hash === "#/lich-su";
-  const onPractice = hash === "#/luyen-tap";
+  const practice = hash.match(/^#\/luyen-tap(?:\/([a-z_]+))?$/);
+  const onSkipped = hash === "#/cau-da-bo";
+  const onStats = hash === "#/thong-ke";
 
   if (loggedIn === null) return null;
   if (!loggedIn) return <Login onDone={() => setLoggedIn(true)} />;
@@ -63,11 +67,17 @@ export function App() {
     <>
       <main>
         {savedCopy && <p className="notice" role="status">Mất kết nối tới máy chủ. Bạn đang xem bản đã lưu trên máy.</p>}
-        {id ? <Result key={id} id={id} /> : onHistory ? <History /> : onPractice ? <Practice /> : <Capture />}
+        {id ? <Result key={id} id={id} />
+          : onHistory ? <History />
+          : practice ? <Practice type={practice[1] ?? null} />
+          : onSkipped ? <Skipped />
+          : onStats ? <Stats />
+          : <Capture />}
       </main>
       <nav aria-label="Điều hướng chính">
-        <a href="#/" aria-current={!id && !onHistory && !onPractice ? "page" : undefined}>Chụp bài</a>
-        <a href="#/luyen-tap" aria-current={onPractice ? "page" : undefined}>Luyện tập</a>
+        <a href="#/" aria-current={!id && !onHistory && !practice && !onSkipped && !onStats ? "page" : undefined}>Chụp bài</a>
+        <a href="#/luyen-tap" aria-current={practice || onSkipped ? "page" : undefined}>Luyện tập</a>
+        <a href="#/thong-ke" aria-current={onStats ? "page" : undefined}>Thống kê</a>
         <a href="#/lich-su" aria-current={onHistory ? "page" : undefined}>Lịch sử</a>
       </nav>
     </>

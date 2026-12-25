@@ -72,7 +72,7 @@ Trên iPhone, thông báo chỉ có khi mở app từ Màn hình chính (iOS 16.
 
 ```bash
 cd web && npm install && npm run dev   # tự tải lại khi sửa code, cần `make up` chạy sẵn
-npm test                               # test đánh dấu lỗi, luyện tập, cắt ảnh
+npm test                               # test đánh dấu lỗi, luyện tập, thống kê, cắt ảnh
 ```
 
 ### Xem app đang chạy thế nào
@@ -124,9 +124,12 @@ Trừ `/login`, `/logout`, `/healthz` và `/readyz`, mọi route đều cần co
 | `POST` | `/submissions/:id/messages` | Hỏi tiếp về bài đã chữa, JSON `{question}` → `202 {id, status}` |
 | `GET` | `/submissions/:id/messages` | Các câu hỏi và câu trả lời của bài |
 | `DELETE` | `/submissions/:id` | Xoá hẳn bài: ảnh, kết quả, hội thoại và phần luyện tập |
-| `GET` | `/practice` | Tối đa 20 câu tới hạn luyện, kèm `total` và `nextDueAt` |
+| `GET` | `/practice` | Tối đa 20 câu tới hạn luyện, kèm `total`, `nextDueAt` và số câu theo loại lỗi (`types`). `?type=grammar` để chỉ lấy một loại |
+| `GET` | `/practice/skipped` | Các câu đã bỏ |
 | `POST` | `/practice/:id/:index` | Ghi kết quả luyện lỗi thứ `index` của bài, JSON `{correct}` |
 | `DELETE` | `/practice/:id/:index` | Câu không phải bài tập: bỏ hẳn, không nhắc lại nữa |
+| `POST` | `/practice/:id/:index/restore` | Đưa câu đã bỏ trở lại phần luyện tập |
+| `GET` | `/stats` | Số lỗi theo loại; số từ và số lỗi mỗi tháng trong 6 tháng gần nhất |
 | `GET` | `/push/key` | Khoá công khai để đăng ký thông báo đẩy |
 | `POST`, `DELETE` | `/push/subscriptions` | Bật, tắt thông báo cho một thiết bị |
 | `GET` | `/healthz` | Liveness |
