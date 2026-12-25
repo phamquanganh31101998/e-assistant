@@ -24,7 +24,7 @@ export async function practice(app: FastifyInstance): Promise<void> {
           ORDER BY p.due_at NULLS LAST, s.created_at DESC, m.ord
           LIMIT ${BATCH}`,
       ),
-      db.query("SELECT min(due_at) AS next_due_at FROM practice WHERE due_at > now()"),
+      db.query("SELECT min(due_at) AS next_due_at FROM practice WHERE due_at > now() AND due_at < 'infinity'"),
     ]);
     return {
       total: due.rows[0]?.total ?? 0,
@@ -55,9 +55,9 @@ export async function practice(app: FastifyInstance): Promise<void> {
           WHERE submission_id = $1 AND result->'mistakes'->($2::int) IS NOT NULL
          ON CONFLICT (submission_id, mistake_index) DO UPDATE
             SET streak = CASE WHEN $3::boolean THEN p.streak + 1 ELSE 0 END,
-                due_at = now() + CASE WHEN $3::boolean
-                  THEN (ARRAY[1, 3, 7, 14, 30, 60])[least(p.streak + 1, 6)] * interval '1 day'
-                  ELSE interval '10 minutes' END
+                due_at = CASE WHEN p.due_at = 'infinity' THEN p.due_at -- đã bỏ hẳn thì giữ nguyên
+                  WHEN $3::boolean THEN now() + (ARRAY[1, 3, 7, 14, 30, 60])[least(p.streak + 1, 6)] * interval '1 day'
+                  ELSE now() + interval '10 minutes' END
          RETURNING due_at`,
         [id, Number(index), correct],
       );
@@ -65,4 +65,22 @@ export async function practice(app: FastifyInstance): Promise<void> {
       return { dueAt: rows[0].due_at };
     },
   );
+
+  // Không phải bài tập (AI trích nhầm từ ảnh): bỏ hẳn, không bao giờ tới hạn nữa.
+  app.delete<{ Params: { id: string; index: string } }>("/practice/:id/:index", async (req, reply) => {
+    const { id, index } = req.params;
+    if (!UUID.test(id) || !/^\d{1,4}$/.test(index)) return reply.code(400).send({ error: "Invalid id" });
+
+    const { rows } = await db.query(
+      `INSERT INTO practice (submission_id, mistake_index, streak, due_at)
+       SELECT submission_id, $2::int, 0, 'infinity'
+         FROM corrections
+        WHERE submission_id = $1 AND result->'mistakes'->($2::int) IS NOT NULL
+       ON CONFLICT (submission_id, mistake_index) DO UPDATE SET due_at = 'infinity'
+       RETURNING submission_id`,
+      [id, Number(index)],
+    );
+    if (rows.length === 0) return reply.code(404).send({ error: "Not found" });
+    return { skipped: true };
+  });
 }

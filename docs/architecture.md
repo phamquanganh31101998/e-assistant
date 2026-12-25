@@ -18,6 +18,7 @@
 ## Luyện tập câu sai
 
 - Mỗi lỗi trong `corrections.result` là một câu luyện, nên bài chữa từ trước cũng có sẵn câu để luyện. Bảng `practice` chỉ lưu tiến độ; chưa có dòng nào nghĩa là chưa luyện.
+- AI có thể trích nhầm đoạn không phải lỗi. Người dùng bấm "Đây không phải là bài tập" thì câu đó có `due_at = 'infinity'`: không bao giờ tới hạn nữa. Bài gốc trong lịch sử giữ nguyên.
 - Câu có nhiều lỗi thì web sửa sẵn các lỗi khác, mỗi lần chỉ luyện một lỗi. Web tự so câu trả lời với đáp án, không gọi AI. Một câu có thể có nhiều cách sửa, nên người dùng được tự chấm lại là đúng.
 - Đúng liên tiếp thì gặp lại sau 1, 3, 7, 14, 30, rồi 60 ngày. Sai thì gặp lại sau 10 phút và đếm lại từ đầu.
 

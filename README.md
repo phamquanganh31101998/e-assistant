@@ -126,6 +126,7 @@ Trừ `/login`, `/logout`, `/healthz` và `/readyz`, mọi route đều cần co
 | `DELETE` | `/submissions/:id` | Xoá hẳn bài: ảnh, kết quả, hội thoại và phần luyện tập |
 | `GET` | `/practice` | Tối đa 20 câu tới hạn luyện, kèm `total` và `nextDueAt` |
 | `POST` | `/practice/:id/:index` | Ghi kết quả luyện lỗi thứ `index` của bài, JSON `{correct}` |
+| `DELETE` | `/practice/:id/:index` | Câu không phải bài tập: bỏ hẳn, không nhắc lại nữa |
 | `GET` | `/push/key` | Khoá công khai để đăng ký thông báo đẩy |
 | `POST`, `DELETE` | `/push/subscriptions` | Bật, tắt thông báo cho một thiết bị |
 | `GET` | `/healthz` | Liveness |
