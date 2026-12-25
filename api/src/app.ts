@@ -6,6 +6,7 @@ import { metrics } from "./metrics.js";
 import { practice } from "./practice.js";
 import { push } from "./push.js";
 import { routes } from "./routes.js";
+import { stats } from "./stats.js";
 import { tracing } from "./telemetry.js";
 
 // Tách khỏi index.ts để test gọi được các route mà không cần mở cổng.
@@ -17,6 +18,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   auth(app); // phải đứng trước các route để hook áp dụng cho tất cả
   await app.register(routes);
   await app.register(practice);
+  await app.register(stats);
   await app.register(push);
   return app;
 }

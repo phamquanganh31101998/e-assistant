@@ -49,8 +49,10 @@ nav {
   padding-bottom: env(safe-area-inset-bottom);
 }
 nav a {
-  flex: 0 1 12rem;
-  padding: 1rem;
+  flex: 0 1 10rem;
+  padding: 1rem 0;
+  font-size: 0.9375rem; /* bốn mục vừa một dòng trên màn hình 320px */
+  white-space: nowrap;
   text-align: center;
   text-decoration: none;
   color: var(--ink-soft);
@@ -121,6 +123,24 @@ button:disabled { opacity: 0.55; }
 .verdict { margin: 0; outline: none; }
 .error { color: var(--red); }
 .error button { margin-top: 0.75rem; }
+.undo { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.undo button { flex: none; }
+.skipped { list-style: none; }
+.skipped li { padding: 0.9rem 0; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
+.skipped button { margin-top: 0.6rem; }
+
+/* Thống kê */
+.bars { list-style: none; }
+.bars a { display: block; padding: 0.6rem 0; text-decoration: none; }
+.bar-label { display: flex; justify-content: space-between; margin-bottom: 0.3rem; }
+.bar-label span:first-child { font-weight: 600; text-decoration: underline; }
+.bar { display: block; height: 0.75rem; min-width: 4px; background: var(--ink); border-radius: 0 4px 4px 0; }
+.columns { list-style: none; display: flex; align-items: flex-end; margin-top: 1rem; }
+.columns li { flex: 0 1 5rem; text-align: center; }
+.column-value { display: block; font-weight: 600; font-size: 0.9375rem; }
+.column { display: block; width: 1.5rem; margin: 0.25rem auto 0; background: var(--ink); border-radius: 4px 4px 0 0; }
+.column-label { display: block; padding-top: 0.3rem; border-top: 1px solid var(--rule); font-size: 0.875rem; color: var(--ink-soft); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Bài đã chữa */
 .essay { padding: var(--line) 1.1rem; line-height: var(--line); overflow-wrap: anywhere; }
@@ -144,7 +164,7 @@ summary { padding: 0.6rem 0; font-weight: 600; cursor: pointer; }
 /* Ô nhập và hỏi đáp */
 .ask { display: flex; flex-direction: column; gap: 0.6rem; }
 .ask label { font-weight: 600; }
-textarea, input {
+textarea, input, select {
   font: inherit;
   color: inherit;
   background: var(--page);

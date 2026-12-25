@@ -1,20 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { deleteSubmission, getSubmission, HttpError, imageUrl, type Submission } from "../api.ts";
 import { wrongSentences } from "../markup.ts";
+import { typeLabel } from "../mistakeTypes.ts";
 import { forget } from "../offline.ts";
 import { Chat } from "./Chat.tsx";
 import { Notifications } from "./Notifications.tsx";
 
 const POLL_MS = 2000;
-
-const TYPE_LABELS: Record<string, string> = {
-  grammar: "Ngữ pháp",
-  vocabulary: "Từ vựng",
-  spelling: "Chính tả",
-  punctuation: "Dấu câu",
-  word_order: "Trật tự từ",
-  style: "Diễn đạt",
-};
 
 // Hỏi lại API cho tới khi bài được chữa xong. Mất mạng giữa chừng thì vẫn thử tiếp.
 function useSubmission(id: string) {
@@ -133,7 +125,7 @@ function Corrected({ id, note, result }: { id: string; note: string | null; resu
             <li key={i} ref={(el) => { items.current[i] = el; }} tabIndex={-1} className={active === i ? "active" : ""}>
               <p className="fix" lang="en"><del>{m.original}</del> <ins>{m.corrected || "(bỏ đi)"}</ins></p>
               <p>{m.explanation}</p>
-              <p className="muted">{TYPE_LABELS[m.type] ?? m.type}</p>
+              <p className="muted">{typeLabel(m.type)}</p>
             </li>
           ))}
         </ol>

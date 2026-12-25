@@ -134,6 +134,28 @@ test("luyện tập: bỏ hẳn câu không phải bài tập", async () => {
   assert.deepEqual(calls.query.at(-1)!.params, [ID, 2]);
 });
 
+test("luyện tập: hoàn tác câu đã bỏ, 404 khi câu chưa bị bỏ", async () => {
+  const restore = (path: string) => app.inject({ method: "POST", url: `/practice/${path}/restore`, headers });
+  assert.equal((await restore("abc/0")).statusCode, 400);
+  assert.equal(calls.query.length, 0);
+  assert.equal((await restore(`${ID}/1`)).statusCode, 404);
+
+  rows = () => [{ due_at: "2027-01-01T00:00:00Z" }];
+  assert.equal((await restore(`${ID}/1`)).statusCode, 200);
+  assert.deepEqual(calls.query.at(-1)!.params, [ID, 1]);
+});
+
+test("luyện tập: lọc theo loại lỗi, từ chối loại sai định dạng", async () => {
+  const list = (query: string) => app.inject({ url: `/practice${query}`, headers });
+  for (const bad of ["?type=", "?type=a'b", "?type=a&type=b"]) assert.equal((await list(bad)).statusCode, 400, bad);
+  assert.equal(calls.query.length, 0);
+  assert.equal((await list("?type=word_order")).statusCode, 200);
+  assert.deepEqual(calls.query[0].params, ["word_order"]);
+  calls.query = [];
+  assert.deepEqual((await list("")).json(), { total: 0, types: [], nextDueAt: null, items: [] });
+  assert.deepEqual(calls.query[0].params, [null]);
+});
+
 test("thông báo: chỉ nhận máy chủ thông báo của trình duyệt", async () => {
   const keys = { p256dh: "B".repeat(87), auth: "a".repeat(22) };
   const subscribe = (endpoint: string, k: object = keys) =>

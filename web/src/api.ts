@@ -48,6 +48,24 @@ export interface PracticeItem {
   mistakes: Mistake[];
 }
 
+export interface TypeCount {
+  type: string;
+  count: number;
+}
+
+export interface PracticeBatch {
+  items: PracticeItem[];
+  total: number;
+  types: TypeCount[]; // số câu tới hạn của từng loại lỗi, không phụ thuộc bộ lọc
+  nextDueAt: string | null;
+}
+
+export interface Month {
+  month: string; // YYYY-MM
+  words: number;
+  mistakes: number;
+}
+
 export class HttpError extends Error {
   status: number;
   constructor(status: number) {
@@ -85,12 +103,19 @@ export const listSubmissions = (signal?: AbortSignal, before?: string) =>
   request<{ items: HistoryItem[]; hasMore: boolean }>(`/submissions${before ? `?before=${before}` : ""}`, { signal });
 export const deleteSubmission = (id: string) => request<unknown>(`/submissions/${id}`, { method: "DELETE" });
 
-export const listPractice = (signal: AbortSignal) =>
-  request<{ items: PracticeItem[]; total: number; nextDueAt: string | null }>("/practice", { signal });
+const practicePath = (item: PracticeItem) => `/practice/${item.submissionId}/${item.mistakeIndex}`;
+export const listPractice = (type: string | null, signal: AbortSignal) =>
+  request<PracticeBatch>(`/practice${type ? `?type=${type}` : ""}`, { signal });
 export const answerPractice = (item: PracticeItem, correct: boolean) =>
-  request<unknown>(`/practice/${item.submissionId}/${item.mistakeIndex}`, withBody("POST", { correct }));
-export const skipPractice = (item: PracticeItem) =>
-  request<unknown>(`/practice/${item.submissionId}/${item.mistakeIndex}`, { method: "DELETE" });
+  request<unknown>(practicePath(item), withBody("POST", { correct }));
+export const skipPractice = (item: PracticeItem) => request<unknown>(practicePath(item), { method: "DELETE" });
+export const listSkipped = (signal: AbortSignal) => request<{ items: PracticeItem[] }>("/practice/skipped", { signal });
+export const restorePractice = (item: PracticeItem) =>
+  request<unknown>(`${practicePath(item)}/restore`, { method: "POST" }).catch((err: unknown) => {
+    if (!(err instanceof HttpError && err.status === 404)) throw err; // đã hoàn tác từ trước
+  });
+
+export const getStats = (signal: AbortSignal) => request<{ types: TypeCount[]; months: Month[] }>("/stats", { signal });
 
 export const pushKey = () => request<{ key: string }>("/push/key");
 export const savePushSubscription = (s: PushSubscription) => request<unknown>("/push/subscriptions", withBody("POST", s));
