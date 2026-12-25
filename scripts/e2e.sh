@@ -48,6 +48,10 @@ full() {
   request POST "/practice/$ID/99" 404 '{"correct":true}' >/dev/null
   contains "$(request GET /practice 200)" "$item" no
 
+  echo "→ Luyện tập: bỏ hẳn câu không phải bài tập"
+  request DELETE "/practice/$ID/0" 200 >/dev/null
+  request DELETE "/practice/$ID/99" 404 >/dev/null
+
   echo "→ Khoá thông báo đẩy đã được tạo"
   contains "$(request GET /push/key 200)" '"key":"B' yes
 

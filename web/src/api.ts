@@ -89,6 +89,8 @@ export const listPractice = (signal: AbortSignal) =>
   request<{ items: PracticeItem[]; total: number; nextDueAt: string | null }>("/practice", { signal });
 export const answerPractice = (item: PracticeItem, correct: boolean) =>
   request<unknown>(`/practice/${item.submissionId}/${item.mistakeIndex}`, withBody("POST", { correct }));
+export const skipPractice = (item: PracticeItem) =>
+  request<unknown>(`/practice/${item.submissionId}/${item.mistakeIndex}`, { method: "DELETE" });
 
 export const pushKey = () => request<{ key: string }>("/push/key");
 export const savePushSubscription = (s: PushSubscription) => request<unknown>("/push/subscriptions", withBody("POST", s));

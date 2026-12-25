@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { answerPractice, listPractice, type PracticeItem } from "../api.ts";
+import { answerPractice, listPractice, type PracticeItem, skipPractice } from "../api.ts";
 import { type Exercise, isCorrect, toExercise } from "../practice.ts";
 
 const formatDue = new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -79,20 +79,27 @@ function Question({ item, onNext }: { item: PracticeItem; onNext: () => void }) 
 
   function check(e: FormEvent) {
     e.preventDefault();
+    setError(false);
     setChecked(isCorrect(answer, exercise.right));
   }
 
-  async function save(correct: boolean) {
+  async function save(send: () => Promise<unknown>) {
     setSaving(true);
     setError(false);
     try {
-      await answerPractice(item, correct);
+      await send();
       onNext();
     } catch {
       setError(true);
       setSaving(false);
     }
   }
+
+  const failed = error && <p className="error" role="alert">Chưa lưu được. Kiểm tra kết nối rồi bấm lại.</p>;
+  // AI có thể trích nhầm đoạn không phải lỗi; bấm nút này thì câu không bao giờ xuất hiện lại.
+  const skip = (
+    <button type="button" disabled={saving} onClick={() => save(() => skipPractice(item))}>Đây không phải là bài tập</button>
+  );
 
   if (checked === null) {
     return (
@@ -110,8 +117,10 @@ function Question({ item, onNext }: { item: PracticeItem; onNext: () => void }) 
           value={answer}
           onChange={(e) => setAnswer(e.target.value)}
         />
-        <button className="primary">Kiểm tra</button>
-        <button type="button" onClick={() => { setAnswer(""); setChecked(false); }}>Xem đáp án</button>
+        {failed}
+        <button className="primary" disabled={saving}>Kiểm tra</button>
+        <button type="button" disabled={saving} onClick={() => { setAnswer(""); setError(false); setChecked(false); }}>Xem đáp án</button>
+        {skip}
       </form>
     );
   }
@@ -124,11 +133,12 @@ function Question({ item, onNext }: { item: PracticeItem; onNext: () => void }) 
       <p className="fix" lang="en"><del>{mistake.original}</del> <ins>{mistake.corrected || "(bỏ đi)"}</ins></p>
       <p>{mistake.explanation}</p>
       <p><a href={`#/bai/${item.submissionId}`}>Xem bài gốc</a></p>
-      {error && <p className="error" role="alert">Chưa lưu được kết quả. Kiểm tra kết nối rồi bấm lại.</p>}
-      <button className="primary" disabled={saving} onClick={() => save(checked)}>Câu tiếp theo</button>
+      {failed}
+      <button className="primary" disabled={saving} onClick={() => save(() => answerPractice(item, checked))}>Câu tiếp theo</button>
       {!checked && answer.trim() && !isCorrect(answer, exercise.wrong) && (
-        <button disabled={saving} onClick={() => save(true)}>Câu của mình cũng đúng</button>
+        <button disabled={saving} onClick={() => save(() => answerPractice(item, true))}>Câu của mình cũng đúng</button>
       )}
+      {skip}
     </div>
   );
 }

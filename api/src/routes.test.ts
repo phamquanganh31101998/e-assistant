@@ -122,6 +122,18 @@ test("luyện tập: kiểm tra đầu vào, 404 khi câu không tồn tại", a
   assert.deepEqual(calls.query.at(-1)!.params, [ID, 2, false]);
 });
 
+test("luyện tập: bỏ hẳn câu không phải bài tập", async () => {
+  const skip = (path: string) => app.inject({ method: "DELETE", url: `/practice/${path}`, headers });
+  assert.equal((await skip("abc/0")).statusCode, 400);
+  assert.equal((await skip(`${ID}/-1`)).statusCode, 400);
+  assert.equal(calls.query.length, 0);
+  assert.equal((await skip(`${ID}/9`)).statusCode, 404);
+
+  rows = () => [{ submission_id: ID }];
+  assert.equal((await skip(`${ID}/2`)).statusCode, 200);
+  assert.deepEqual(calls.query.at(-1)!.params, [ID, 2]);
+});
+
 test("thông báo: chỉ nhận máy chủ thông báo của trình duyệt", async () => {
   const keys = { p256dh: "B".repeat(87), auth: "a".repeat(22) };
   const subscribe = (endpoint: string, k: object = keys) =>
