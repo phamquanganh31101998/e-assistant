@@ -40,7 +40,7 @@ services:
   # Object storage tương thích S3 (thay cho MinIO, vốn đã ngừng phát hành Docker image).
   # Chưa cấu hình identity nên S3 API cho phép truy cập không cần xác thực: CHỈ dùng cho local.
   storage:
-    image: chrislusf/seaweedfs:4.58
+    image: chrislusf/seaweedfs:4.59
     command: ["server", "-dir=/data", "-s3", "-s3.port=8333", "-ip.bind=0.0.0.0", "-volume.max=5"]
     volumes:
       - storagedata:/data
@@ -53,7 +53,7 @@ services:
 
   # Chạy migration một lần rồi thoát; api/worker chỉ khởi động khi migration thành công.
   migrate:
-    image: migrate/migrate:v4.18.3
+    image: migrate/migrate:v4.20.1
     volumes:
       - ./db/migrations:/migrations:ro
     command:
